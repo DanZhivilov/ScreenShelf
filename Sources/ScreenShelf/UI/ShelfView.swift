@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct ShelfView: View {
@@ -10,14 +11,17 @@ struct ShelfView: View {
     static let cardSpacing: CGFloat = 4
     static let visibleCards = 5
 
-    /// Видно до 5 карточек, остальное — прокруткой.
-    private var listHeight: CGFloat {
-        let n = CGFloat(min(items.count, Self.visibleCards))
-        return n * Self.cardHeight + max(0, n - 1) * Self.cardSpacing
+    static func listHeight(forCards count: Int) -> Double {
+        let n = Double(max(count, 0))
+        return n * Double(cardHeight) + max(0, n - 1) * Double(cardSpacing)
     }
 
+    /// Высота списка: сколько нужно карточкам, но не больше выбранной пользователем.
+    private var contentHeight: CGFloat { CGFloat(Self.listHeight(forCards: items.count)) }
+    private var listHeight: CGFloat { min(contentHeight, CGFloat(state.shelfListHeight)) }
+
     var body: some View {
-        GlassEffectContainer {
+        Group {
             VStack(alignment: .leading, spacing: 6) {
                 header
 
@@ -39,15 +43,18 @@ struct ShelfView: View {
                             }
                         }
                     }
-                    .scrollIndicators(items.count > Self.visibleCards ? .automatic : .never)
+                    .scrollIndicators(contentHeight > listHeight + 1 ? .automatic : .never)
                     .frame(height: listHeight)
                 }
 
                 footer
             }
             .padding(10)
-            .frame(width: 300)
-            .glassCard(cornerRadius: 22)
+            .frame(width: CGFloat(state.shelfWidth))
+            .background { ShelfGlass(tint: state.shelfTintColor, transparency: state.shelfTransparency) }
+            .overlay(alignment: .topLeading) {
+                ResizeHandle()
+            }
         }
         .animation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(duration: 0.35), value: items.map(\.id))
         .onHover { state.shelf.hovering = $0 }
@@ -119,5 +126,41 @@ struct ShelfView: View {
         .font(.system(size: 12, weight: .medium))
         .padding(.horizontal, 6)
         .padding(.top, 2)
+    }
+}
+
+
+/// Стекло полочки поверх размытия окна: плотность, цвет и блик по краю.
+private struct ShelfGlass: View {
+    let tint: Color?
+    /// 1 — чистое стекло, 0 — непрозрачно.
+    let transparency: Double
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        ZStack {
+            Color(nsColor: .windowBackgroundColor).opacity(1 - transparency)
+            if let tint {
+                tint.opacity(0.22 + 0.18 * transparency)
+            }
+            // Мягкий свет сверху, как у стекла.
+            LinearGradient(
+                colors: [Color.white.opacity(0.10), Color.white.opacity(0)],
+                startPoint: .top,
+                endPoint: .center
+            )
+        }
+        .clipShape(shape)
+        .overlay(
+            shape.strokeBorder(
+                LinearGradient(
+                    colors: [Color.white.opacity(0.55), Color.white.opacity(0.08), Color.white.opacity(0.25)],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                lineWidth: 1
+            )
+        )
+        .animation(.easeInOut(duration: 0.25), value: transparency)
     }
 }

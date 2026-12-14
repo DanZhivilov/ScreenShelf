@@ -9,28 +9,75 @@ struct SettingsView: View {
 
         Form {
             Section {
-                LabeledContent("Папка скриншотов") {
-                    Text(state.watchedFolder.path)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Цвет")
+                    HStack(spacing: 12) {
+                        ForEach(ShelfTint.presets) { tint in
+                            TintSwatch(tint: tint, selected: state.shelfTint == tint) {
+                                state.shelfTint = tint
+                            }
+                        }
+                        Divider().frame(height: 22)
+                        // Любой цвет из системной палитры.
+                        ColorPicker("Свой цвет", selection: $state.customTint, supportsOpacity: false)
+                            .labelsHidden()
+                            .overlay(
+                                Circle()
+                                    .strokeBorder(Color.primary.opacity(state.shelfTint == .custom ? 0.8 : 0), lineWidth: 2)
+                                    .frame(width: 34, height: 34)
+                                    .allowsHitTesting(false)
+                            )
+                            .help("Свой цвет — любой из палитры")
+                    }
                 }
-                Button("Перечитать") { state.startWatching() }
+                .padding(.vertical, 4)
+
+                VStack(alignment: .leading) {
+                    HStack {
+                        Text("Прозрачность")
+                        Spacer()
+                        Text("\(Int((state.shelfTransparency * 100).rounded()))%")
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+                    Slider(value: $state.shelfTransparency, in: 0...1, step: 0.05) {
+                        EmptyView()
+                    } minimumValueLabel: {
+                        Image(systemName: "square.fill").foregroundStyle(.secondary)
+                    } maximumValueLabel: {
+                        Image(systemName: "square.dashed").foregroundStyle(.secondary)
+                    }
+                }
+
+                VStack(alignment: .leading) {
+                    HStack {
+                        Text("Прятать через")
+                        Spacer()
+                        Text("\(Int(state.autoHideSeconds)) с")
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+                    Slider(value: $state.autoHideSeconds, in: 1...60, step: 1)
+                }
+
+                Button("Стандартный размер полочки") { state.resetShelfSize() }
+            } header: {
+                Text("Полочка")
             } footer: {
-                Text("Папка меняется в самом macOS: ⌘⇧5 → Параметры → Сохранить в. После смены нажми «Перечитать».")
+                Text("Пока открыты настройки, полочка видна и не прячется — сразу видно, что меняется.")
             }
 
             Section("Основное") {
+                Toggle("Всплывать после скрина", isOn: Binding(
+                    get: { !state.pausePopup },
+                    set: { state.pausePopup = !$0 }
+                ))
                 Toggle("Запускать при входе в систему", isOn: Binding(
                     get: { state.launchAtLogin },
                     set: { state.setLaunchAtLogin($0) }
                 ))
                 if let error = state.loginError {
                     Text(error).font(.caption).foregroundStyle(.red)
-                }
-                VStack(alignment: .leading) {
-                    Text("Полочка скрывается через \(Int(state.autoHideSeconds)) с")
-                    Slider(value: $state.autoHideSeconds, in: 5...60, step: 5)
                 }
                 Picker("Хоткей полочки", selection: $state.hotKeyPreset) {
                     ForEach(HotKeyPreset.allCases) { preset in
@@ -41,8 +88,47 @@ struct SettingsView: View {
                     Text(error).font(.caption).foregroundStyle(.red)
                 }
             }
+
+            Section {
+                LabeledContent("Папка скриншотов") {
+                    Text(state.watchedFolder.path)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .foregroundStyle(.secondary)
+                }
+            } footer: {
+                Text("Меняется в самом macOS: ⌘⇧5 → Параметры → Сохранить в.")
+            }
         }
         .formStyle(.grouped)
-        .frame(width: 480, height: 360)
+        .frame(width: 480, height: 560)
+    }
+}
+
+private struct TintSwatch: View {
+    let tint: ShelfTint
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                Circle()
+                    .fill(tint.color ?? Color.gray.opacity(0.25))
+                    .frame(width: 24, height: 24)
+                if tint == .none {
+                    Image(systemName: "circle.slash")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                }
+                Circle()
+                    .strokeBorder(Color.primary.opacity(selected ? 0.8 : 0), lineWidth: 2)
+                    .frame(width: 30, height: 30)
+            }
+            .frame(width: 32, height: 32)
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help(tint.title)
     }
 }

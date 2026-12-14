@@ -21,6 +21,8 @@ final class ShelfPanel: NSPanel {
         panel.isReleasedWhenClosed = false
         panel.becomesKeyOnlyIfNeeded = true
         panel.animationBehavior = .none
+        // Принимать мышь везде, даже на полупрозрачном стекле.
+        panel.ignoresMouseEvents = false
         return panel
     }
 
@@ -45,6 +47,10 @@ final class ShelfController {
     /// Состояние карточек хранится здесь, а не в @State
     /// (макрос @State недоступен без полного Xcode).
     var hoveringID: UUID?
+    /// Держать полочку открытой (пока открыты настройки).
+    var holdOpen = false {
+        didSet { holdOpen ? cancelHide() : scheduleHide() }
+    }
     var selection: Set<UUID> = [] {
         didSet { selection.isEmpty ? scheduleHide() : cancelHide() }
     }
@@ -52,6 +58,7 @@ final class ShelfController {
     var thumbnails: [UUID: NSImage] = [:]
 
     @ObservationIgnored private var panel: ShelfPanel?
+    @ObservationIgnored private var hostingView: NSView?
     @ObservationIgnored private var hideTask: Task<Void, Never>?
 
     var isVisible: Bool { panel != nil }
@@ -61,6 +68,7 @@ final class ShelfController {
     }
 
     func show() {
+        AppState.shared.pruneMissing()
         if let panel {
             panel.orderFrontRegardless()
             relayout()
@@ -68,11 +76,37 @@ final class ShelfController {
             return
         }
 
-        let hosting = NSHostingController(rootView: ShelfView().environment(AppState.shared))
+        let hosting = NSHostingView(rootView: ShelfView().environment(AppState.shared))
+        hosting.layoutSubtreeIfNeeded()
+        let size = hosting.fittingSize
+
+        // Контейнер: родное стекло macOS с SwiftUI внутри, уголок изменения размера сверху.
+        let container = NSView(frame: NSRect(origin: .zero, size: size))
+        // Размытие того, что под полочкой. state = .active — работает всегда,
+        // даже когда окно не в фокусе (иначе macOS делает его серым).
+        let blur = NSVisualEffectView(frame: container.bounds)
+        blur.material = .popover
+        blur.blendingMode = .behindWindow
+        blur.state = .active
+        blur.maskImage = Self.roundedMask(radius: 22)
+        blur.autoresizingMask = [.width, .height]
+        container.addSubview(blur)
+
+        hosting.frame = container.bounds
+        hosting.autoresizingMask = [.width, .height]
+        container.addSubview(hosting)
+
+        let corner = ResizeCornerView(frame: NSRect(x: 0, y: size.height - 30, width: 30, height: 30))
+        corner.autoresizingMask = [.maxXMargin, .minYMargin]
+        corner.onDrag = { [weak self] in self?.dragResize() }
+        corner.onEnd = { [weak self] in self?.endResize() }
+        corner.onDoubleClick = { AppState.shared.resetShelfSize() }
+        corner.onHover = { [weak self] in self?.hovering = true }
+        container.addSubview(corner)
+
         let newPanel = ShelfPanel.make()
-        newPanel.contentViewController = hosting
-        hosting.view.layoutSubtreeIfNeeded()
-        let size = hosting.view.fittingSize
+        newPanel.contentView = container
+        hostingView = hosting
         let frame = targetFrame(size: size, screen: Self.cursorScreen())
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
 
@@ -95,6 +129,7 @@ final class ShelfController {
     func hide() {
         guard let current = panel else { return }
         panel = nil
+        hostingView = nil
         cancelHide()
         renamingID = nil
         hoveringID = nil
@@ -106,12 +141,32 @@ final class ShelfController {
         }, completionHandler: {
             MainActor.assumeIsolated {
                 current.orderOut(nil)
-                current.contentViewController = nil
+                current.contentView = nil
             }
         })
     }
 
     var anchorView: NSView? { panel?.contentView }
+
+    @ObservationIgnored private var resizeStart: (mouse: NSPoint, width: Double, height: Double)?
+
+    /// Изменение размера по положению мыши на экране:
+    /// окно прижато к правому нижнему углу, поэтому влево — шире, вверх — выше.
+    func dragResize() {
+        let mouse = NSEvent.mouseLocation
+        let state = AppState.shared
+        if resizeStart == nil {
+            resizeStart = (mouse, state.shelfWidth, state.shelfListHeight)
+        }
+        guard let start = resizeStart else { return }
+        let dx = Double(mouse.x - start.mouse.x)
+        let dy = Double(mouse.y - start.mouse.y)
+        state.resizeShelf(width: start.width - dx, listHeight: start.height + dy)
+    }
+
+    func endResize() {
+        resizeStart = nil
+    }
 
     func toggleSelection(_ id: UUID) {
         if selection.contains(id) {
@@ -133,16 +188,33 @@ final class ShelfController {
         }
     }
 
+    /// Маска со скруглёнными углами для размытия.
+    private static func roundedMask(radius: CGFloat) -> NSImage {
+        let side = radius * 2 + 1
+        let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            return true
+        }
+        image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
+        image.resizingMode = .stretch
+        return image
+    }
+
+    func relayoutNow() {
+        relayout()
+    }
+
     private func relayout() {
-        guard let panel, let view = panel.contentView else { return }
-        view.layoutSubtreeIfNeeded()
-        let frame = targetFrame(size: view.fittingSize, screen: panel.screen ?? Self.cursorScreen())
+        guard let panel, let hosting = hostingView else { return }
+        hosting.layoutSubtreeIfNeeded()
+        let frame = targetFrame(size: hosting.fittingSize, screen: panel.screen ?? Self.cursorScreen())
         panel.setFrame(frame, display: true, animate: false)
     }
 
     private func scheduleHide() {
         cancelHide()
-        guard panel != nil, !pinned, !hovering, renamingID == nil, selection.isEmpty,
+        guard panel != nil, !pinned, !hovering, !holdOpen, renamingID == nil, selection.isEmpty,
               AppState.shared.pending.isEmpty else { return }
         let seconds = AppState.shared.autoHideSeconds
         hideTask = Task { [weak self] in

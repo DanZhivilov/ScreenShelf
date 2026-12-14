@@ -14,6 +14,73 @@ extension Category {
     }
 }
 
+/// Цвет стекла полочки.
+enum ShelfTint: String, CaseIterable, Identifiable {
+    case none, blue, purple, pink, orange, green, custom
+
+    /// Готовые цвета (кружки в настройках).
+    static var presets: [ShelfTint] { [.none, .blue, .purple, .pink, .orange, .green] }
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .none: return "Без цвета"
+        case .blue: return "Синий"
+        case .purple: return "Фиолетовый"
+        case .pink: return "Розовый"
+        case .orange: return "Оранжевый"
+        case .green: return "Зелёный"
+        case .custom: return "Свой цвет"
+        }
+    }
+
+    var nsColor: NSColor? {
+        switch self {
+        case .none: return nil
+        case .blue: return .systemBlue
+        case .purple: return .systemPurple
+        case .pink: return .systemPink
+        case .orange: return .systemOrange
+        case .green: return .systemGreen
+        case .custom: return nil
+        }
+    }
+
+    var color: Color? {
+        switch self {
+        case .none: return nil
+        case .blue: return .blue
+        case .purple: return .purple
+        case .pink: return .pink
+        case .orange: return .orange
+        case .green: return .green
+        case .custom: return nil
+        }
+    }
+}
+
+/// Фон полочки: Liquid Glass с цветом и регулируемой плотностью.
+struct ShelfBackground: ViewModifier {
+    let cornerRadius: CGFloat
+    let tint: Color?
+    /// 1 — чистое стекло, 0 — непрозрачно.
+    let transparency: Double
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        if reduceTransparency {
+            content.background(Color(nsColor: .windowBackgroundColor), in: shape)
+        } else {
+            content
+                .background(Color(nsColor: .windowBackgroundColor).opacity(1 - transparency), in: shape)
+                .glassEffect(tint.map { Glass.regular.tint($0.opacity(0.35)) } ?? Glass.regular, in: shape)
+        }
+    }
+}
+
 /// Liquid Glass, а при «Уменьшить прозрачность» — обычный непрозрачный фон.
 struct GlassCard: ViewModifier {
     let cornerRadius: CGFloat

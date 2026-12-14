@@ -8,7 +8,9 @@ final class WindowManager {
 
     private var windows: [String: NSWindow] = [:]
 
-    func show<Content: View>(id: String, title: String, size: CGSize, @ViewBuilder content: () -> Content) {
+    func show<Content: View>(id: String, title: String, size: CGSize,
+                             onClose: (() -> Void)? = nil,
+                             @ViewBuilder content: () -> Content) {
         if let window = windows[id] {
             NSApp.activate()
             window.makeKeyAndOrderFront(nil)
@@ -31,6 +33,7 @@ final class WindowManager {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.windows[id] = nil
+                onClose?()
             }
         }
 

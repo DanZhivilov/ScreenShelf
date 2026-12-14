@@ -12,10 +12,91 @@ final class AppState {
         static let autoHide = "autoHideSeconds"
         static let pause = "pausePopup"
         static let hotKey = "hotKeyPreset"
+        static let shelfWidth = "shelfWidth"
+        static let shelfListHeight = "shelfListHeight"
+        static let shelfTint = "shelfTint"
+        static let shelfTransparency = "shelfTransparency"
+        static let customTint = "customTint"
+    }
+
+    /// Свой цвет из палитры.
+    var customTint: Color {
+        didSet {
+            if let rgb = NSColor(customTint).usingColorSpace(.sRGB) {
+                UserDefaults.standard.set(
+                    [Double(rgb.redComponent), Double(rgb.greenComponent), Double(rgb.blueComponent)],
+                    forKey: Keys.customTint
+                )
+            }
+            if shelfTint != .custom {
+                shelfTint = .custom
+            } else {
+                previewShelf()
+            }
+        }
+    }
+
+    /// Итоговый цвет полочки (nil — без цвета).
+    var shelfTintColor: Color? {
+        shelfTint == .custom ? customTint : shelfTint.color
+    }
+
+    // MARK: Вид полочки
+
+    var shelfTint: ShelfTint {
+        didSet {
+            UserDefaults.standard.set(shelfTint.rawValue, forKey: Keys.shelfTint)
+            previewShelf()
+        }
+    }
+    /// 1 — чистое стекло, 0 — непрозрачно.
+    var shelfTransparency: Double {
+        didSet {
+            UserDefaults.standard.set(shelfTransparency, forKey: Keys.shelfTransparency)
+            previewShelf()
+        }
+    }
+
+    /// Пока открыты настройки — показываем полочку, чтобы было видно изменения.
+    func previewShelf() {
+        guard shelf.holdOpen else { return }
+        if !shelf.isVisible {
+            shelf.show()
+        }
+    }
+
+    // MARK: Размер полочки
+
+    static let shelfWidthRange: ClosedRange<Double> = 280...440
+    static let defaultShelfWidth: Double = 300
+    /// Высота списка: от 2 до 8 карточек.
+    static var shelfListHeightRange: ClosedRange<Double> {
+        ShelfView.listHeight(forCards: 2)...ShelfView.listHeight(forCards: 8)
+    }
+    static var defaultShelfListHeight: Double { ShelfView.listHeight(forCards: 5) }
+
+    var shelfWidth: Double {
+        didSet { UserDefaults.standard.set(shelfWidth, forKey: Keys.shelfWidth) }
+    }
+    var shelfListHeight: Double {
+        didSet { UserDefaults.standard.set(shelfListHeight, forKey: Keys.shelfListHeight) }
+    }
+
+    func resizeShelf(width: Double, listHeight: Double) {
+        shelfWidth = min(max(width, Self.shelfWidthRange.lowerBound), Self.shelfWidthRange.upperBound)
+        shelfListHeight = min(max(listHeight, Self.shelfListHeightRange.lowerBound), Self.shelfListHeightRange.upperBound)
+        shelf.relayoutNow()
+    }
+
+    func resetShelfSize() {
+        resizeShelf(width: Self.defaultShelfWidth, listHeight: Self.defaultShelfListHeight)
     }
 
     var autoHideSeconds: Double {
-        didSet { UserDefaults.standard.set(autoHideSeconds, forKey: Keys.autoHide) }
+        didSet {
+            UserDefaults.standard.set(autoHideSeconds, forKey: Keys.autoHide)
+            previewShelf()
+        }
     }
     var pausePopup: Bool {
         didSet { UserDefaults.standard.set(pausePopup, forKey: Keys.pause) }
@@ -61,11 +142,35 @@ final class AppState {
         autoHideSeconds = hide > 0 ? hide : 15
         pausePopup = d.bool(forKey: Keys.pause)
         hotKeyPreset = d.string(forKey: Keys.hotKey).flatMap(HotKeyPreset.init(rawValue:)) ?? .optionShiftS
+        let savedWidth = d.double(forKey: Keys.shelfWidth)
+        shelfWidth = savedWidth > 0 ? savedWidth : Self.defaultShelfWidth
+        let savedHeight = d.double(forKey: Keys.shelfListHeight)
+        shelfListHeight = savedHeight > 0 ? savedHeight : Self.defaultShelfListHeight
+        shelfTint = d.string(forKey: Keys.shelfTint).flatMap(ShelfTint.init(rawValue:)) ?? .none
+        if let rgb = d.array(forKey: Keys.customTint) as? [Double], rgb.count == 3 {
+            customTint = Color(red: rgb[0], green: rgb[1], blue: rgb[2])
+        } else {
+            customTint = .teal
+        }
+        shelfTransparency = d.object(forKey: Keys.shelfTransparency) as? Double ?? 0.7
         history = store.load()
+        pruneMissing()
+    }
+
+    /// Убирает из истории скрины, файлов которых больше нет на диске.
+    func pruneMissing() {
+        let fm = FileManager.default
+        let before = history.count
+        history.removeAll { !fm.fileExists(atPath: $0.currentURL.path) }
+        if history.count != before {
+            store.save(history)
+            DebugLog.write("pruned \(before - history.count) missing items")
+        }
     }
 
     func start() {
         DebugLog.write("=== START, bundle: \(Bundle.main.bundleURL.path)")
+        BackgroundCursor.enable()
         FrontAppTracker.shared.start()
         OCRService.warmUp()
         registerHotKey()
@@ -217,6 +322,14 @@ final class AppState {
     }
 
     func trash(_ item: HistoryItem) {
+        // Файла уже нет — просто убираем запись.
+        guard FileManager.default.fileExists(atPath: item.currentURL.path) else {
+            history.removeAll { $0.id == item.id }
+            shelf.selection.remove(item.id)
+            store.save(history)
+            shelf.relayoutSoon()
+            return
+        }
         do {
             try FileManager.default.trashItem(at: item.currentURL, resultingItemURL: nil)
             history.removeAll { $0.id == item.id }
@@ -245,6 +358,13 @@ final class AppState {
     var buildTime: String {
         (Bundle.main.object(forInfoDictionaryKey: "ScreenShelfBuilt") as? String)?
             .replacingOccurrences(of: "-", with: " ") ?? "—"
+    }
+
+    /// Пункты разработки видны только в сборке с исходниками (у тебя), не у друзей.
+    var isDeveloperBuild: Bool { projectURL != nil }
+
+    func openDebugLog() {
+        NSWorkspace.shared.open(DebugLog.url)
     }
 
     private var projectURL: URL? {
@@ -345,7 +465,13 @@ final class AppState {
     // MARK: Настройки
 
     func showSettings() {
-        WindowManager.shared.show(id: "settings", title: "Настройки ScreenShelf", size: CGSize(width: 480, height: 360)) {
+        shelf.holdOpen = true
+        WindowManager.shared.show(
+            id: "settings",
+            title: "Настройки ScreenShelf",
+            size: CGSize(width: 480, height: 560),
+            onClose: { AppState.shared.shelf.holdOpen = false }
+        ) {
             SettingsView().environment(self)
         }
     }
