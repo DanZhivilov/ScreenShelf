@@ -1,0 +1,77 @@
+import Foundation
+
+enum Processor {
+    /// Даёт новому скрину понятное имя прямо в той же папке.
+    /// nil — файл исчез, обрабатывать нечего.
+    static func process(_ job: Job) async -> HistoryItem? {
+        let fm = FileManager.default
+        let source = job.url
+        let ext = source.pathExtension.lowercased()
+        let isVideo = ext == "mov" || ext == "mp4"
+        let originalName = source.lastPathComponent
+
+        DebugLog.write("process start: \(originalName)")
+        let ready = await FileReadiness.waitUntilStable(source, isVideo: isVideo)
+        DebugLog.write("ready: \(ready)")
+        guard fm.fileExists(atPath: source.path) else { return nil }
+        let date = (try? source.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? Date()
+
+        guard ready else {
+            return failed(source, originalName: originalName, date: date, isVideo: isVideo,
+                          reason: "Файл не дописался")
+        }
+
+        var lines: [OCRLine] = []
+        var duration: Double?
+        if isVideo {
+            duration = await VideoInfo.duration(of: source)
+        } else if !ProcessInfo.processInfo.isLowPowerModeEnabled {
+            lines = await OCRService.recognize(url: source)
+        }
+
+        let app = isVideo ? nil : job.app
+        let text = lines.map(\.text).joined(separator: "\n")
+        let category = Categorizer.categorize(
+            CategoryInput(isVideo: isVideo, appShort: app?.short, bundleID: app?.bundleID, text: text)
+        )
+        DebugLog.write("ocr lines: \(lines.count), app: \(app?.short ?? "nil")")
+        let base = Namer.baseName(
+            NameInput(appShort: app?.short, lines: lines, date: date, isVideo: isVideo, duration: duration)
+        )
+
+        do {
+            let renamed = try FileOrganizer.rename(source, toBase: base)
+            Log.files.info("Renamed to \(renamed.lastPathComponent, privacy: .public)")
+            return HistoryItem(
+                originalName: originalName,
+                currentURL: renamed,
+                category: category,
+                app: app?.short,
+                date: date,
+                isVideo: isVideo,
+                duration: duration
+            )
+        } catch {
+            DebugLog.write("rename error: \(error)")
+            return failed(source, originalName: originalName, date: date, isVideo: isVideo,
+                          reason: error.localizedDescription)
+        }
+    }
+
+    /// При ошибке файл остаётся как есть, с исходным именем.
+    private static func failed(_ source: URL, originalName: String, date: Date,
+                               isVideo: Bool, reason: String) -> HistoryItem {
+        Log.files.error("Failed: \(reason, privacy: .public)")
+        return HistoryItem(
+            originalName: originalName,
+            currentURL: source,
+            category: .other,
+            app: nil,
+            date: date,
+            isVideo: isVideo,
+            duration: nil,
+            failed: true,
+            errorText: reason
+        )
+    }
+}

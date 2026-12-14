@@ -1,0 +1,56 @@
+#!/bin/bash
+# Сборка и установка ScreenShelf без Xcode.
+#   ./build.sh        — собрать и установить в «Программы»
+#   ./build.sh --run  — собрать, установить и перезапустить
+set -euo pipefail
+cd "$(dirname "$0")"
+PROJECT="$(pwd)"
+APP="build/ScreenShelf.app"
+
+echo "▸ Компиляция..."
+swift build -c release
+BIN="$(swift build -c release --show-bin-path)/ScreenShelf"
+
+echo "▸ Сборка .app..."
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp "$BIN" "$APP/Contents/MacOS/ScreenShelf"
+cp Support/Info.plist "$APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Add :ScreenShelfProject string $PROJECT" "$APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Add :ScreenShelfBuilt string $(date '+%d.%m-%H:%M')" "$APP/Contents/Info.plist"
+
+if [ ! -f build/AppIcon.icns ] || [ ScreenShelf-icon.png -nt build/AppIcon.icns ]; then
+    echo "▸ Иконка..."
+    ICONSET="build/AppIcon.iconset"
+    rm -rf "$ICONSET"; mkdir -p "$ICONSET"
+    for s in 16 32 128 256 512; do
+        sips -z $s $s ScreenShelf-icon.png --out "$ICONSET/icon_${s}x${s}.png" >/dev/null
+        d=$((s * 2))
+        sips -z $d $d ScreenShelf-icon.png --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null
+    done
+    iconutil -c icns "$ICONSET" -o build/AppIcon.icns
+fi
+cp build/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+
+echo "▸ Подпись..."
+codesign --force --sign - "$APP"
+
+if [ -w /Applications ]; then
+    DEST_DIR="/Applications"
+else
+    DEST_DIR="$HOME/Applications"
+    mkdir -p "$DEST_DIR"
+fi
+DEST="$DEST_DIR/ScreenShelf.app"
+echo "▸ Установка в $DEST..."
+rm -rf "$DEST"
+ditto "$APP" "$DEST"
+
+echo "✓ Готово: $DEST"
+
+if [ "${1:-}" = "--run" ]; then
+    pkill -x ScreenShelf 2>/dev/null || true
+    sleep 0.5
+    open "$DEST"
+    echo "✓ Запущено — дальше обновляй через меню значка → «Обновить ScreenShelf»"
+fi
