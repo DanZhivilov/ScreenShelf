@@ -108,6 +108,7 @@ struct ShelfView: View {
             Text("ScreenShelf")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(.secondary)
+                .padding(.leading, 18) // место под ручку изменения размера
             Spacer()
             Button {
                 state.shelf.pinned.toggle()

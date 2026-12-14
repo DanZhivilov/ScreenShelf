@@ -38,7 +38,14 @@ final class ShelfController {
         didSet { pinned ? cancelHide() : scheduleHide() }
     }
     var hovering = false {
-        didSet { hovering ? cancelHide() : scheduleHide() }
+        didSet {
+            if hovering {
+                cancelHide()
+                AppState.shared.hasNewScreens = false
+            } else {
+                scheduleHide()
+            }
+        }
     }
     var renamingID: UUID? {
         didSet { renamingID == nil ? scheduleHide() : cancelHide() }
@@ -64,7 +71,12 @@ final class ShelfController {
     var isVisible: Bool { panel != nil }
 
     func toggle() {
-        isVisible ? hide() : show()
+        if isVisible {
+            hide()
+        } else {
+            AppState.shared.hasNewScreens = false
+            show()
+        }
     }
 
     func show() {

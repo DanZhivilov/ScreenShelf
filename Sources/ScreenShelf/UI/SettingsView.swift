@@ -18,17 +18,18 @@ struct SettingsView: View {
                             }
                         }
                         Divider().frame(height: 22)
-                        // Любой цвет из системной палитры.
-                        ColorPicker("Свой цвет", selection: $state.customTint, supportsOpacity: false)
-                            .labelsHidden()
-                            .overlay(
-                                Circle()
-                                    .strokeBorder(Color.primary.opacity(state.shelfTint == .custom ? 0.8 : 0), lineWidth: 2)
-                                    .frame(width: 34, height: 34)
-                                    .allowsHitTesting(false)
-                            )
-                            .help("Свой цвет — любой из палитры")
+                        CustomColorButton(
+                            color: state.customTint,
+                            selected: state.shelfTint == .custom
+                        ) {
+                            ColorPanelBridge.shared.open(initial: state.customTint) { color in
+                                state.customTint = color
+                            }
+                        }
                     }
+                    Text("Радуга с «+» — любой свой цвет из цветового колеса")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
                 .padding(.vertical, 4)
 
@@ -59,6 +60,9 @@ struct SettingsView: View {
                     }
                     Slider(value: $state.autoHideSeconds, in: 1...60, step: 1)
                 }
+
+                Toggle("Точка на значке, когда есть новые скрины", isOn: $state.showNewDot)
+                Toggle("Показывать категорию на карточках", isOn: $state.showCategoryBadge)
 
                 Button("Стандартный размер полочки") { state.resetShelfSize() }
             } header: {
@@ -153,5 +157,44 @@ private struct TintSwatch: View {
         }
         .buttonStyle(.plain)
         .help(tint.title)
+    }
+}
+
+
+/// Радужный кружок: открывает цветовое колесо. Если выбран свой цвет — он в центре.
+private struct CustomColorButton: View {
+    let color: Color
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                Circle()
+                    .fill(AngularGradient(
+                        colors: [.red, .orange, .yellow, .green, .cyan, .blue, .purple, .pink, .red],
+                        center: .center
+                    ))
+                    .frame(width: 24, height: 24)
+                if selected {
+                    Circle()
+                        .fill(color)
+                        .frame(width: 12, height: 12)
+                        .overlay(Circle().stroke(Color.white, lineWidth: 1.5))
+                } else {
+                    Image(systemName: "plus")
+                        .font(.system(size: 10, weight: .heavy))
+                        .foregroundStyle(.white)
+                        .shadow(radius: 1)
+                }
+                Circle()
+                    .strokeBorder(Color.primary.opacity(selected ? 0.8 : 0), lineWidth: 2)
+                    .frame(width: 30, height: 30)
+            }
+            .frame(width: 32, height: 32)
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help("Свой цвет — любой оттенок из цветового колеса")
     }
 }

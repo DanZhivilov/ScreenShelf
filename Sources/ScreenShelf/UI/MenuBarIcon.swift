@@ -1,18 +1,22 @@
 import AppKit
+import SwiftUI
 
-/// Значок в строке меню: буква S на полке с ножками.
+/// Значок в строке меню: буква S на полке с ножками (+ точка, если есть новые скрины).
 /// Шаблонное изображение — macOS сама красит его под светлую/тёмную тему.
 enum MenuBarIcon {
-    static let image: NSImage = {
-        let size = NSSize(width: 20, height: 18)
+    static let image = make(dot: false)
+    static let imageWithDot = make(dot: true)
+
+    private static func make(dot: Bool) -> NSImage {
+        let size = NSSize(width: 21, height: 18)
         let image = NSImage(size: size, flipped: false) { _ in
             NSColor.black.setStroke()
+            NSColor.black.setFill()
 
             // Полка и ножки (координаты снизу вверх).
             let shelf = NSBezierPath()
             shelf.lineWidth = 1.6
             shelf.lineCapStyle = .round
-            shelf.lineJoinStyle = .round
             shelf.move(to: NSPoint(x: 1.5, y: 3.6))
             shelf.line(to: NSPoint(x: 18.5, y: 3.6))
             shelf.move(to: NSPoint(x: 4, y: 3.6))
@@ -30,12 +34,24 @@ enum MenuBarIcon {
                 .foregroundColor: NSColor.black,
             ])
             let width = letter.size().width
-            let baseline: CGFloat = 6.2
-            letter.draw(at: NSPoint(x: (size.width - width) / 2, y: baseline + font.descender))
+            letter.draw(at: NSPoint(x: (20 - width) / 2, y: 6.2 + font.descender))
+
+            if dot {
+                NSBezierPath(ovalIn: NSRect(x: 16.2, y: 12.6, width: 4.6, height: 4.6)).fill()
+            }
             return true
         }
         image.isTemplate = true
-        image.accessibilityDescription = "ScreenShelf"
+        image.accessibilityDescription = dot ? "ScreenShelf — есть новые скрины" : "ScreenShelf"
         return image
-    }()
+    }
+}
+
+/// Значок в строке меню, следит за «новыми скринами».
+struct MenuBarLabel: View {
+    @Environment(AppState.self) private var state
+
+    var body: some View {
+        Image(nsImage: state.showNewDot && state.hasNewScreens ? MenuBarIcon.imageWithDot : MenuBarIcon.image)
+    }
 }

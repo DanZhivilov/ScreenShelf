@@ -111,6 +111,17 @@ final class AppState {
     /// Папка, куда macOS сохраняет скриншоты (меняется в ⌘⇧5 → Параметры).
     var watchedFolder: URL = ScreencaptureSettings.currentFolder()
     var history: [HistoryItem] = []
+    /// Пришли скрины, которые ты ещё не смотрел (точка на значке).
+    var hasNewScreens = false
+    var showNewDot: Bool = UserDefaults.standard.object(forKey: "showNewDot") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showNewDot, forKey: "showNewDot") }
+    }
+    var showCategoryBadge: Bool = UserDefaults.standard.bool(forKey: "showCategoryBadge") {
+        didSet {
+            UserDefaults.standard.set(showCategoryBadge, forKey: "showCategoryBadge")
+            previewShelf()
+        }
+    }
     /// Скрины, которые ещё обрабатываются (показываются на полочке сразу).
     var pending: [HistoryItem] = []
 
@@ -332,6 +343,7 @@ final class AppState {
             return
         }
         DebugLog.write("done: \(item.displayName), failed: \(item.failed) \(item.errorText ?? "")")
+        hasNewScreens = true
         history.insert(item, at: 0)
         if history.count > HistoryStore.limit {
             history.removeLast(history.count - HistoryStore.limit)

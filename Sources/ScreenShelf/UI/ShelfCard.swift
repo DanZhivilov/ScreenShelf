@@ -66,7 +66,7 @@ struct ShelfCard: View {
                             .font(.system(size: 10))
                             .foregroundStyle(.red)
                             .lineLimit(1)
-                    } else if !processing {
+                    } else if !processing && state.showCategoryBadge {
                         CategoryBadge(category: item.category)
                     }
                     Text(RelativeTime.string(for: item.date))

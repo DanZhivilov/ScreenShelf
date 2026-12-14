@@ -10,7 +10,8 @@ struct ScreenShelfApp: App {
             MenuContent()
                 .environment(AppState.shared)
         } label: {
-            Image(nsImage: MenuBarIcon.image)
+            MenuBarLabel()
+                .environment(AppState.shared)
         }
         .menuBarExtraStyle(.menu)
     }
