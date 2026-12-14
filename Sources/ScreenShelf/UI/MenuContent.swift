@@ -46,6 +46,16 @@ struct MenuContent: View {
             Text(error)
             Button("Показать лог ошибки") { state.openUpdateLog() }
         }
+        Button(state.publishing ? "Отправляю на GitHub…" : "Отправить на GitHub") {
+            state.publishToGitHub()
+        }
+        .disabled(state.publishing)
+        if let result = state.publishResult {
+            Text(result)
+            if result != "Отправлено на GitHub ✓" {
+                Button("Показать лог отправки") { state.openPublishLog() }
+            }
+        }
 
         Divider()
 

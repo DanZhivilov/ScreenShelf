@@ -43,6 +43,8 @@ final class AppState {
     var hotKeyError: String?
     var updating = false
     var updateError: String?
+    var publishing = false
+    var publishResult: String?
     var launchAtLogin: Bool = SMAppService.mainApp.status == .enabled
     var loginError: String?
 
@@ -261,7 +263,7 @@ final class AppState {
         updateError = nil
         DebugLog.write("update started")
         Task {
-            let status = await Self.runBuild(project: project)
+            let status = await Self.runScript("build.sh", arguments: [], project: project, log: "update.log")
             if status == 0 {
                 DebugLog.write("update built, relaunching")
                 Self.relaunch()
@@ -279,13 +281,39 @@ final class AppState {
         NSWorkspace.shared.open(project.appendingPathComponent("update.log"))
     }
 
-    nonisolated private static func runBuild(project: URL) async -> Int32 {
+    /// Коммит и пуш на GitHub через publish.sh.
+    func publishToGitHub() {
+        guard !publishing else { return }
+        guard let project = projectURL else {
+            publishResult = "Не знаю, где лежит проект"
+            return
+        }
+        publishing = true
+        publishResult = nil
+        let formatter = DateFormatter()
+        formatter.dateFormat = "dd.MM HH:mm"
+        let message = "Обновление \(formatter.string(from: Date()))"
+        Task {
+            let status = await Self.runScript("publish.sh", arguments: [message], project: project, log: "publish.log")
+            publishing = false
+            publishResult = status == 0 ? "Отправлено на GitHub ✓" : "Не удалось отправить"
+            DebugLog.write("publish finished: \(status)")
+        }
+    }
+
+    func openPublishLog() {
+        guard let project = projectURL else { return }
+        NSWorkspace.shared.open(project.appendingPathComponent("publish.log"))
+    }
+
+    nonisolated private static func runScript(_ script: String, arguments: [String],
+                                              project: URL, log logName: String) async -> Int32 {
         await withCheckedContinuation { continuation in
-            let log = project.appendingPathComponent("update.log")
+            let log = project.appendingPathComponent(logName)
             FileManager.default.createFile(atPath: log.path, contents: nil)
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/bin/bash")
-            process.arguments = [project.appendingPathComponent("build.sh").path]
+            process.arguments = [project.appendingPathComponent(script).path] + arguments
             process.currentDirectoryURL = project
             var environment = ProcessInfo.processInfo.environment
             environment["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin:" + (environment["PATH"] ?? "")
