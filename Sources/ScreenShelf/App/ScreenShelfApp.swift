@@ -6,9 +6,11 @@ struct ScreenShelfApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     var body: some Scene {
-        MenuBarExtra("ScreenShelf", systemImage: "camera.viewfinder") {
+        MenuBarExtra {
             MenuContent()
                 .environment(AppState.shared)
+        } label: {
+            Image(nsImage: MenuBarIcon.image)
         }
         .menuBarExtraStyle(.menu)
     }

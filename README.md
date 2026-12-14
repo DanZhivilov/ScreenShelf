@@ -18,7 +18,7 @@
 ## Установка
 
 ```
-git clone https://github.com/<you>/ScreenShelf.git
+git clone https://github.com/ZhivilovDaniil/ScreenShelf.git
 cd ScreenShelf
 bash build.sh --run
 ```
