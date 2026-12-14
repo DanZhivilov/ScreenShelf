@@ -13,6 +13,16 @@ struct MenuContent: View {
             Text("● Следит за «\(state.watchedFolder.lastPathComponent)»")
         }
 
+        if let update = state.availableUpdate {
+            Button(state.installingUpdate ? "Обновляю…" : "Доступно обновление \(update.version)") {
+                state.installUpdate()
+            }
+            .disabled(state.installingUpdate)
+        }
+        if let status = state.updateStatus {
+            Text(status)
+        }
+
         Divider()
 
         Button("Показать полочку  \(state.hotKeyPreset.title)") { state.shelf.toggle() }
@@ -50,9 +60,15 @@ struct MenuContent: View {
                 }
                 .disabled(state.updating)
                 Text("Версия от \(state.buildTime)")
+                Button("Выпустить обновление…") { state.promptRelease() }
+                    .disabled(state.updating)
+                if let status = state.releaseStatus {
+                    Text(status)
+                }
                 Divider()
                 Button("Перечитать папку скриншотов") { state.startWatching() }
                 Button("Открыть журнал") { state.openDebugLog() }
+                Button("Показать приветствие") { state.showWelcome() }
             }
         }
 

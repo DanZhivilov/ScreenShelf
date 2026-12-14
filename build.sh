@@ -2,6 +2,7 @@
 # Сборка и установка ScreenShelf без Xcode.
 #   ./build.sh        — собрать и установить в «Программы»
 #   ./build.sh --run  — собрать, установить и перезапустить
+#   ./build.sh --release — собрать dist/ScreenShelf.zip для друзей
 set -euo pipefail
 cd "$(dirname "$0")"
 PROJECT="$(pwd)"
@@ -16,7 +17,10 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/ScreenShelf"
 cp Support/Info.plist "$APP/Contents/Info.plist"
-/usr/libexec/PlistBuddy -c "Add :ScreenShelfProject string $PROJECT" "$APP/Contents/Info.plist"
+if [ "${1:-}" != "--release" ]; then
+    # Только у разработчика: меню «Разработка», кнопка «Обновить», журнал.
+    /usr/libexec/PlistBuddy -c "Add :ScreenShelfProject string $PROJECT" "$APP/Contents/Info.plist"
+fi
 /usr/libexec/PlistBuddy -c "Add :ScreenShelfBuilt string $(date '+%d.%m-%H:%M')" "$APP/Contents/Info.plist"
 
 if [ ! -f build/AppIcon.icns ] || [ ScreenShelf-icon.png -nt build/AppIcon.icns ]; then
@@ -34,6 +38,19 @@ cp build/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
 echo "▸ Подпись..."
 codesign --force --sign - "$APP"
+
+if [ "${1:-}" = "--release" ]; then
+    echo "▸ Упаковка версии для друзей..."
+    STAGE="dist/ScreenShelf"
+    rm -rf dist
+    mkdir -p "$STAGE"
+    ditto "$APP" "$STAGE/ScreenShelf.app"
+    cp "Support/Как установить.txt" "$STAGE/"
+    ditto -c -k --keepParent "$STAGE" dist/ScreenShelf.zip
+    rm -rf "$STAGE"
+    echo "✓ Готово: $PROJECT/dist/ScreenShelf.zip"
+    exit 0
+fi
 
 if [ -w /Applications ]; then
     DEST_DIR="/Applications"

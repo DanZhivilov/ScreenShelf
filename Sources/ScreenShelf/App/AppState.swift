@@ -168,13 +168,105 @@ final class AppState {
         }
     }
 
+    private static let welcomeKey = "didShowWelcome"
+
     func start() {
+        DebugLog.trimIfNeeded()
         DebugLog.write("=== START, bundle: \(Bundle.main.bundleURL.path)")
         BackgroundCursor.enable()
         FrontAppTracker.shared.start()
         OCRService.warmUp()
         registerHotKey()
+        startUpdateChecks()
+        if UserDefaults.standard.bool(forKey: Self.welcomeKey) {
+            startWatching()
+        } else {
+            showWelcome()
+        }
+    }
+
+    // MARK: Автообновление (у друзей)
+
+    var availableUpdate: AvailableUpdate?
+    var installingUpdate = false
+    var updateStatus: String?
+    var checkUpdates: Bool = UserDefaults.standard.object(forKey: "checkUpdates") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(checkUpdates, forKey: "checkUpdates")
+            startUpdateChecks()
+        }
+    }
+    var currentVersion: String { Updater.currentVersion }
+
+    @ObservationIgnored private var updateScheduler: NSBackgroundActivityScheduler?
+
+    /// Раз в день через системный планировщик (macOS сама выбирает удобный момент).
+    func startUpdateChecks() {
+        updateScheduler?.invalidate()
+        updateScheduler = nil
+        guard !isDeveloperBuild, checkUpdates else { return }
+
+        Task { await checkForUpdates() }
+
+        let scheduler = NSBackgroundActivityScheduler(identifier: "com.daniil.screenshelf.updatecheck")
+        scheduler.repeats = true
+        scheduler.interval = 24 * 60 * 60
+        scheduler.tolerance = 60 * 60
+        scheduler.qualityOfService = .utility
+        scheduler.schedule { completion in
+            Task { @MainActor in
+                await AppState.shared.checkForUpdates()
+                completion(.finished)
+            }
+        }
+        updateScheduler = scheduler
+    }
+
+    func checkForUpdates(manual: Bool = false) async {
+        if manual { updateStatus = "Проверяю…" }
+        let update = await Updater.checkLatest()
+        availableUpdate = update
+        if manual {
+            updateStatus = update == nil ? "У тебя последняя версия" : nil
+        }
+    }
+
+    func installUpdate() {
+        guard let update = availableUpdate, !installingUpdate else { return }
+        installingUpdate = true
+        updateStatus = nil
+        Task {
+            do {
+                try await Updater.install(update)
+                NSApplication.shared.terminate(nil)
+            } catch {
+                installingUpdate = false
+                updateStatus = "Не удалось обновиться — попробуй позже"
+            }
+        }
+    }
+
+    // MARK: Приветствие
+
+    func showWelcome() {
+        WindowManager.shared.show(
+            id: "welcome",
+            title: "",
+            size: CGSize(width: 440, height: 640),
+            onClose: { AppState.shared.finishWelcome() }
+        ) {
+            WelcomeView().environment(self)
+        }
+    }
+
+    /// После приветствия начинаем следить за папкой (тут macOS спросит доступ)
+    /// и показываем полочку, чтобы человек сразу её увидел.
+    func finishWelcome() {
+        guard !UserDefaults.standard.bool(forKey: Self.welcomeKey) else { return }
+        UserDefaults.standard.set(true, forKey: Self.welcomeKey)
+        WindowManager.shared.close(id: "welcome")
         startWatching()
+        shelf.show()
     }
 
     /// Перечитывает папку скриншотов macOS и начинает следить за ней.
@@ -381,6 +473,7 @@ final class AppState {
         }
         updating = true
         updateError = nil
+        lastLogName = "update.log"
         DebugLog.write("update started")
         Task {
             let status = await Self.runScript("build.sh", arguments: [], project: project, log: "update.log")
@@ -396,9 +489,49 @@ final class AppState {
         }
     }
 
+    @ObservationIgnored private var lastLogName = "update.log"
+
     func openUpdateLog() {
         guard let project = projectURL else { return }
-        NSWorkspace.shared.open(project.appendingPathComponent("update.log"))
+        NSWorkspace.shared.open(project.appendingPathComponent(lastLogName))
+    }
+
+    var releaseStatus: String?
+
+    /// Спрашивает «что нового» и выпускает обновление для друзей.
+    func promptRelease() {
+        guard !updating, projectURL != nil else { return }
+        NSApp.activate()
+        let alert = NSAlert()
+        alert.messageText = "Выпустить обновление"
+        alert.informativeText = "Коротко: что нового? Это будет видно на GitHub."
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 24))
+        field.placeholderString = "Например: новые цвета полочки"
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Выпустить")
+        alert.addButton(withTitle: "Отмена")
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let notes = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        releaseUpdate(notes: notes.isEmpty ? "Обновление ScreenShelf" : notes)
+    }
+
+    /// Новая версия: номер +0.1, сборка, код на GitHub, ScreenShelf.zip в Releases.
+    private func releaseUpdate(notes: String) {
+        guard let project = projectURL else { return }
+        updating = true
+        updateError = nil
+        releaseStatus = nil
+        lastLogName = "release.log"
+        Task {
+            let status = await Self.runScript("release.sh", arguments: [notes], project: project, log: "release.log")
+            updating = false
+            if status == 0 {
+                releaseStatus = "Обновление выпущено ✓"
+            } else {
+                updateError = "Выпуск не удался"
+            }
+        }
     }
 
     /// Коммит и пуш на GitHub через publish.sh.
@@ -469,7 +602,7 @@ final class AppState {
         WindowManager.shared.show(
             id: "settings",
             title: "Настройки ScreenShelf",
-            size: CGSize(width: 480, height: 560),
+            size: CGSize(width: 480, height: 640),
             onClose: { AppState.shared.shelf.holdOpen = false }
         ) {
             SettingsView().environment(self)

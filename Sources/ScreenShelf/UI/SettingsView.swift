@@ -89,6 +89,29 @@ struct SettingsView: View {
                 }
             }
 
+            Section("Обновления") {
+                LabeledContent("Версия", value: state.currentVersion)
+                if state.isDeveloperBuild {
+                    Text("Сборка разработчика — обновляется кнопкой в меню «Разработка».")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Toggle("Проверять обновления раз в день", isOn: $state.checkUpdates)
+                    HStack {
+                        Button("Проверить сейчас") {
+                            Task { await state.checkForUpdates(manual: true) }
+                        }
+                        if let update = state.availableUpdate {
+                            Button("Установить \(update.version)") { state.installUpdate() }
+                                .disabled(state.installingUpdate)
+                        }
+                        if let status = state.updateStatus {
+                            Text(status).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+
             Section {
                 LabeledContent("Папка скриншотов") {
                     Text(state.watchedFolder.path)
@@ -101,7 +124,7 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 480, height: 560)
+        .frame(width: 480, height: 640)
     }
 }
 

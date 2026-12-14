@@ -1,7 +1,9 @@
 .build/
 build/
+dist/
 .DS_Store
 debug.log
 update.log
+release.log
 publish.log
 diag.txt
