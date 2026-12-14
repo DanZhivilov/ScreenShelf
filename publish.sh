@@ -20,6 +20,15 @@ if ! gh auth status >/dev/null 2>&1; then
     gh auth login --web --git-protocol https
 fi
 
+# Подпись коммитов: твой профиль GitHub со скрытой почтой (настоящая не светится).
+if ! git config --global user.email 2>/dev/null | grep -q "users.noreply.github.com"; then
+    LOGIN="$(gh api user --jq .login)"
+    ID="$(gh api user --jq .id)"
+    git config --global user.name "$LOGIN"
+    git config --global user.email "$ID+$LOGIN@users.noreply.github.com"
+    echo "▸ Подпись коммитов: $LOGIN"
+fi
+
 if [ ! -d .git ]; then
     echo "▸ Создаю git-репозиторий..."
     git init -b main
