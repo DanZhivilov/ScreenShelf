@@ -9,6 +9,7 @@ final class WindowManager {
     private var windows: [String: NSWindow] = [:]
 
     func show<Content: View>(id: String, title: String, size: CGSize,
+                             resizable: Bool = false,
                              onClose: (() -> Void)? = nil,
                              @ViewBuilder content: () -> Content) {
         if let window = windows[id] {
@@ -20,6 +21,9 @@ final class WindowManager {
         let window = NSWindow(contentViewController: hosting)
         window.title = title
         window.styleMask = [.titled, .closable, .fullSizeContentView]
+        if resizable {
+            window.styleMask.formUnion([.resizable, .miniaturizable])
+        }
         window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false
         window.setContentSize(size)

@@ -117,6 +117,12 @@ struct ShelfCard: View {
                 Button("Открыть") { state.open(item) }
                 Button("Переименовать") { shelf.renamingID = item.id }
                 Button("Показать в Finder") { state.reveal(item) }
+                if !item.isVideo {
+                    Button("Редактировать…") { state.openEditor(item) }
+                    if state.hasEditBackup(item) {
+                        Button("Вернуть как было до правок") { state.restoreEdit(item) }
+                    }
+                }
                 Button("Вернуть исходное имя") { state.restoreOriginalName(item) }
                 Divider()
                 Button("В корзину", role: .destructive) { state.trash(item) }
@@ -180,6 +186,11 @@ struct ShelfCard: View {
 
     private var actions: some View {
         HStack(spacing: 2) {
+            if !item.isVideo {
+                iconButton("pencil", help: "Редактировать: скрыть, стрелка, рамка", tint: .secondary) {
+                    state.openEditor(item)
+                }
+            }
             iconButton("doc.on.doc", help: "Копировать", tint: .secondary) { state.copy(item) }
             iconButton("trash", help: "В корзину", tint: .red) { state.trash(item) }
         }

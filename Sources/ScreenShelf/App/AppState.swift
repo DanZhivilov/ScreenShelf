@@ -122,6 +122,12 @@ final class AppState {
             previewShelf()
         }
     }
+    /// Последний выбранный фон для «красивого скрина».
+    var beautyStyle: BeautyStyle = BeautyStyle(
+        rawValue: UserDefaults.standard.string(forKey: "beautyStyle") ?? ""
+    ) ?? .sunset {
+        didSet { UserDefaults.standard.set(beautyStyle.rawValue, forKey: "beautyStyle") }
+    }
     /// Скрины, которые ещё обрабатываются (показываются на полочке сразу).
     var pending: [HistoryItem] = []
 
@@ -414,6 +420,140 @@ final class AppState {
         }
     }
 
+    /// Красивый скрин: фон, скругление и тень. Новый файл появляется на полочке и сразу в буфере.
+    func beautify(_ item: HistoryItem, style: BeautyStyle? = nil) {
+        guard !item.isVideo else { return }
+        let chosen = style ?? beautyStyle
+        beautyStyle = chosen
+        let source = item.currentURL
+        Task {
+            let rendered = await Task.detached(priority: .userInitiated) {
+                try? Beautifier.render(source, style: chosen)
+            }.value
+            guard let url = rendered else {
+                Log.files.error("Beautify failed")
+                return
+            }
+            let made = HistoryItem(
+                originalName: url.lastPathComponent,
+                currentURL: url,
+                category: item.category,
+                app: item.app,
+                date: Date(),
+                isVideo: false,
+                duration: nil
+            )
+            history.insert(made, at: 0)
+            if history.count > HistoryStore.limit {
+                history.removeLast(history.count - HistoryStore.limit)
+            }
+            store.save(history)
+            copy(made)
+            shelf.show()
+            shelf.relayoutSoon()
+        }
+    }
+
+    // MARK: Редактор
+
+    private func editorID(_ id: UUID) -> String { "editor-\(id.uuidString)" }
+
+    func openEditor(_ item: HistoryItem) {
+        guard !item.isVideo, !item.failed else { return }
+        let current = history.first { $0.id == item.id } ?? item
+        guard let model = EditorModel(item: current) else {
+            Log.files.error("Editor: cannot load image")
+            return
+        }
+        shelf.holdOpen = true
+
+        // Окно под размер скрина, но не больше 85% экрана.
+        let screen = NSScreen.main?.visibleFrame.size ?? CGSize(width: 1440, height: 900)
+        let chrome = CGSize(width: 56, height: 130)
+        let factor = min(
+            1,
+            (screen.width * 0.85 - chrome.width) / model.pointSize.width,
+            (screen.height * 0.85 - chrome.height) / model.pointSize.height
+        )
+        let size = CGSize(
+            width: max(960, model.pointSize.width * factor + chrome.width),
+            height: max(540, model.pointSize.height * factor + chrome.height)
+        )
+
+        WindowManager.shared.show(
+            id: editorID(current.id),
+            title: current.displayName,
+            size: size,
+            resizable: true,
+            onClose: { AppState.shared.shelf.holdOpen = false }
+        ) {
+            EditorView(model: model).environment(self)
+        }
+    }
+
+    func closeEditor(_ model: EditorModel) {
+        WindowManager.shared.close(id: editorID(model.item.id))
+    }
+
+    /// Сохраняет то, что видно в редакторе, поверх скрина (оригинал — в резервной копии),
+    /// запоминает правки, чтобы их можно было поменять позже, и кладёт результат в буфер.
+    func finishEditing(_ model: EditorModel) {
+        guard !model.saving else { return }
+        let current = history.first { $0.id == model.item.id } ?? model.item
+        guard model.dirty else {
+            closeEditor(model)
+            return
+        }
+        model.saving = true
+        model.errorText = nil
+        let document = model.document
+        let input = Unchecked(value: (model.base, model.properties))
+        let unit = model.unit
+        Task {
+            let saved = await Task.detached(priority: .userInitiated) { () -> Bool in
+                let (base, properties) = input.value
+                do {
+                    try EditBackup.saveIfNeeded(current.id, from: current.currentURL)
+                    guard let image = EditorRenderer.render(base: base, document: document, unit: unit)
+                    else { return false }
+                    try EditorRenderer.write(image, over: current.currentURL, sourceProperties: properties)
+                    EditBackup.saveDocument(document, for: current.id)
+                    return true
+                } catch {
+                    return false
+                }
+            }.value
+            model.saving = false
+            guard saved else {
+                model.errorText = "Не получилось сохранить — скрин не изменён"
+                return
+            }
+            closeEditor(model)
+            await refreshThumbnail(current)
+            copy(current)
+            shelf.show()
+        }
+    }
+
+    func hasEditBackup(_ item: HistoryItem) -> Bool {
+        EditBackup.exists(item.id)
+    }
+
+    func restoreEdit(_ item: HistoryItem) {
+        do {
+            try EditBackup.restore(item.id, to: item.currentURL)
+            Task { await refreshThumbnail(item) }
+        } catch {
+            Log.files.error("Restore failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    private func refreshThumbnail(_ item: HistoryItem) async {
+        if let image = await Thumbnailer.thumbnail(for: item) {
+            shelf.thumbnails[item.id] = image
+        }
+    }
+
     func rename(_ item: HistoryItem, to raw: String) {
         let base = Namer.cleanManual(raw)
         guard !base.isEmpty, base != item.baseName else { return }
@@ -427,6 +567,7 @@ final class AppState {
 
     func trash(_ item: HistoryItem) {
         // Файла уже нет — просто убираем запись.
+        EditBackup.remove(item.id)
         guard FileManager.default.fileExists(atPath: item.currentURL.path) else {
             history.removeAll { $0.id == item.id }
             shelf.selection.remove(item.id)

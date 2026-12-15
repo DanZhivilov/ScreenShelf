@@ -30,6 +30,15 @@ fi
 if [ -w /Applications ]; then DEST_DIR="/Applications"; else DEST_DIR="$HOME/Applications"; mkdir -p "$DEST_DIR"; fi
 DEST="$DEST_DIR/ScreenShelf.app"
 
+# Не затирать сборку разработчика (с меню «Разработка»).
+if [ -d "$DEST" ] && /usr/libexec/PlistBuddy -c "Print :ScreenShelfProject" "$DEST/Contents/Info.plist" >/dev/null 2>&1; then
+    if [ "${SCREENSHELF_FORCE:-}" != "1" ]; then
+        echo "✗ Здесь стоит версия разработчика ScreenShelf — не трогаю её."
+        echo "  Чтобы всё равно заменить: SCREENSHELF_FORCE=1 и та же команда."
+        exit 1
+    fi
+fi
+
 echo "▸ Устанавливаю в $DEST_DIR..."
 pkill -x ScreenShelf 2>/dev/null || true
 rm -rf "$DEST"
