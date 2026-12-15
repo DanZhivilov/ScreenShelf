@@ -14,6 +14,8 @@ struct Unchecked<Value>: @unchecked Sendable {
 struct EditDocument: Codable {
     var annotations: [Annotation] = []
     var background: BeautyStyle?
+    /// Обрезка (пиксели исходника, ось Y вниз). nil — без обрезки.
+    var crop: CGRect?
 }
 
 /// Сборка итоговой картинки и запись поверх исходного файла.
@@ -101,7 +103,7 @@ enum EditorRenderer {
         return ciContext.createCGImage(output, from: extent, format: .RGBA8, colorSpace: rgbSpace(of: image)) ?? image
     }
 
-    /// Итог в полном разрешении: размытия, стрелки, рамки, линии и, если выбран, фон.
+    /// Итог в полном разрешении: размытия, стрелки, рамки, линии, текст, обрезка и фон.
     static func render(base: CGImage, document: EditDocument, unit: CGFloat) -> CGImage? {
         let blurred = applyBlurs(to: base, document.annotations, unit: unit)
         let width = blurred.width
@@ -117,7 +119,12 @@ enum EditorRenderer {
         for annotation in document.annotations where !annotation.isBlur {
             AnnotationPainter.draw(annotation, in: context, shadowScale: 1)
         }
-        guard let edited = context.makeImage() else { return nil }
+        guard var edited = context.makeImage() else { return nil }
+
+        if let crop = document.crop, let rect = clampedRect(crop, in: edited),
+           let cropped = edited.cropping(to: rect) {
+            edited = cropped
+        }
 
         if let style = document.background {
             return Beautifier.compose(edited, style: style)

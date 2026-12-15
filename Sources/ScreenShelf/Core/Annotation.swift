@@ -1,37 +1,46 @@
+import AppKit
 import CoreGraphics
-import Foundation
 
 /// Инструменты редактора.
 enum EditorTool: String, CaseIterable, Identifiable {
-    case blur, arrow, pen, rect
+    case select, blur, arrow, rect, pen, text, crop
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
+        case .select: return "Выделить и двигать"
         case .blur: return "Скрыть"
         case .arrow: return "Стрелка"
-        case .pen: return "Карандаш"
         case .rect: return "Рамка"
+        case .pen: return "Карандаш"
+        case .text: return "Текст"
+        case .crop: return "Обрезка"
         }
     }
 
     var symbol: String {
         switch self {
+        case .select: return "cursorarrow"
         case .blur: return "eye.slash"
         case .arrow: return "arrow.up.right"
-        case .pen: return "pencil.tip"
         case .rect: return "rectangle"
+        case .pen: return "pencil.tip"
+        case .text: return "textformat"
+        case .crop: return "crop"
         }
     }
 
     /// Клавиша без модификаторов.
     var key: Character {
         switch self {
+        case .select: return "v"
         case .blur: return "b"
         case .arrow: return "a"
-        case .pen: return "p"
         case .rect: return "r"
+        case .pen: return "p"
+        case .text: return "t"
+        case .crop: return "c"
         }
     }
 }
@@ -50,7 +59,7 @@ enum BlurKind: String, CaseIterable, Identifiable, Codable {
     }
 }
 
-/// Цвета для стрелок, рамок и карандаша.
+/// Цвета для стрелок, рамок, карандаша и текста.
 enum InkColor: String, CaseIterable, Identifiable, Codable {
     case red, orange, yellow, green, blue, white, black
 
@@ -85,18 +94,27 @@ enum InkColor: String, CaseIterable, Identifiable, Codable {
     }
 }
 
-/// Толщина линии.
+/// Толщина линии (и размер текста).
 enum InkWidth: Int, CaseIterable, Identifiable {
     case thin = 1, medium, thick
 
     var id: Int { rawValue }
 
-    /// Во сколько «единиц» картинки (см. EditorModel.unit).
+    /// Толщина линии во сколько «единиц» картинки (см. EditorModel.unit).
     var factor: CGFloat {
         switch self {
         case .thin: return 2.5
         case .medium: return 4
         case .thick: return 7
+        }
+    }
+
+    /// Размер текста в «единицах» картинки.
+    var textFactor: CGFloat {
+        switch self {
+        case .thin: return 18
+        case .medium: return 28
+        case .thick: return 44
         }
     }
 
@@ -126,12 +144,14 @@ struct Annotation: Identifiable, Codable {
         case arrow(CGPoint, CGPoint)
         case pen([CGPoint])
         case rect(CGRect)
+        /// Левый верхний угол текста и сам текст.
+        case text(CGPoint, String)
     }
 
     var id = UUID()
     var shape: Shape
     var ink: InkColor
-    /// Толщина линии в пикселях картинки.
+    /// Толщина линии, а для текста — размер шрифта (в пикселях картинки).
     var width: CGFloat
 
     var color: CGColor { ink.cgColor }
@@ -140,10 +160,123 @@ struct Annotation: Identifiable, Codable {
         if case .blur = shape { return true }
         return false
     }
+
+    var isText: Bool {
+        if case .text = shape { return true }
+        return false
+    }
+
+    /// Занимаемая область (для рамки выделения).
+    var bounds: CGRect {
+        switch shape {
+        case let .blur(rect, _, _):
+            return rect.standardized
+        case let .rect(rect):
+            return rect.standardized.insetBy(dx: -width / 2, dy: -width / 2)
+        case let .arrow(from, to):
+            return CGRect(
+                x: min(from.x, to.x), y: min(from.y, to.y),
+                width: abs(to.x - from.x), height: abs(to.y - from.y)
+            ).insetBy(dx: -width * 2.5, dy: -width * 2.5)
+        case let .pen(points):
+            guard let first = points.first else { return .zero }
+            var minX = first.x, maxX = first.x, minY = first.y, maxY = first.y
+            for point in points {
+                minX = min(minX, point.x)
+                maxX = max(maxX, point.x)
+                minY = min(minY, point.y)
+                maxY = max(maxY, point.y)
+            }
+            return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+                .insetBy(dx: -width / 2, dy: -width / 2)
+        case let .text(origin, string):
+            return CGRect(origin: origin, size: AnnotationPainter.textSize(string, fontSize: width))
+        }
+    }
+
+    /// Попал ли клик в правку. tolerance — запас в пикселях картинки.
+    func hitTest(_ point: CGPoint, tolerance: CGFloat) -> Bool {
+        let reach = tolerance + width / 2
+        switch shape {
+        case let .blur(rect, _, _):
+            return rect.standardized.insetBy(dx: -tolerance, dy: -tolerance).contains(point)
+        case let .rect(raw):
+            // Рамку берём за край — то, что внутри, остаётся кликабельным.
+            let rect = raw.standardized
+            let outer = rect.insetBy(dx: -reach, dy: -reach)
+            let inner = rect.insetBy(dx: reach, dy: reach)
+            return outer.contains(point) && !inner.contains(point)
+        case let .arrow(from, to):
+            return Self.distance(from: point, to: from, to) <= reach * 1.5
+        case let .pen(points):
+            guard let first = points.first else { return false }
+            if points.count == 1 { return hypot(point.x - first.x, point.y - first.y) <= reach }
+            for index in 1..<points.count where Self.distance(from: point, to: points[index - 1], points[index]) <= reach {
+                return true
+            }
+            return false
+        case .text:
+            return bounds.insetBy(dx: -tolerance, dy: -tolerance).contains(point)
+        }
+    }
+
+    /// Расстояние от точки до отрезка.
+    static func distance(from point: CGPoint, to start: CGPoint, _ end: CGPoint) -> CGFloat {
+        let dx = end.x - start.x
+        let dy = end.y - start.y
+        let lengthSquared = dx * dx + dy * dy
+        guard lengthSquared > 0 else { return hypot(point.x - start.x, point.y - start.y) }
+        let t = max(0, min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSquared))
+        return hypot(point.x - (start.x + t * dx), point.y - (start.y + t * dy))
+    }
 }
 
-/// Рисует стрелки, рамки и линии. Контекст — в пикселях картинки, ось Y вниз.
+extension Annotation.Shape {
+    /// Та же правка, сдвинутая на delta.
+    func offset(by delta: CGVector) -> Annotation.Shape {
+        func move(_ point: CGPoint) -> CGPoint {
+            CGPoint(x: point.x + delta.dx, y: point.y + delta.dy)
+        }
+        switch self {
+        case let .blur(rect, kind, strength):
+            return .blur(rect.offsetBy(dx: delta.dx, dy: delta.dy), kind, strength)
+        case let .arrow(from, to):
+            return .arrow(move(from), move(to))
+        case let .pen(points):
+            return .pen(points.map(move))
+        case let .rect(rect):
+            return .rect(rect.offsetBy(dx: delta.dx, dy: delta.dy))
+        case let .text(origin, string):
+            return .text(move(origin), string)
+        }
+    }
+}
+
+/// Рисует правки. Контекст — в пикселях картинки, ось Y вниз.
 enum AnnotationPainter {
+    /// Шрифт подписей: SF Rounded, жирный.
+    static func font(size: CGFloat) -> NSFont {
+        let base = NSFont.systemFont(ofSize: size, weight: .bold)
+        if let rounded = base.fontDescriptor.withDesign(.rounded),
+           let font = NSFont(descriptor: rounded, size: size) {
+            return font
+        }
+        return base
+    }
+
+    static func textAttributes(size: CGFloat, color: CGColor) -> [NSAttributedString.Key: Any] {
+        [.font: font(size: size), .foregroundColor: NSColor(cgColor: color) ?? NSColor.systemRed]
+    }
+
+    static func textSize(_ string: String, fontSize: CGFloat) -> CGSize {
+        let sample = string.isEmpty ? " " : string
+        let size = NSAttributedString(
+            string: sample,
+            attributes: textAttributes(size: fontSize, color: CGColor(gray: 0, alpha: 1))
+        ).size()
+        return CGSize(width: ceil(size.width), height: ceil(size.height))
+    }
+
     /// shadowScale — сколько точек экрана в одном пикселе картинки
     /// (тени в Quartz не масштабируются вместе с контекстом).
     static func draw(_ annotation: Annotation, in context: CGContext, shadowScale: CGFloat) {
@@ -156,8 +289,9 @@ enum AnnotationPainter {
         context.setLineWidth(width)
         context.setLineCap(.round)
         context.setLineJoin(.round)
-        // Мягкая тень вокруг — линия видна и на светлом, и на тёмном.
-        context.setShadow(offset: .zero, blur: width * 1.1 * shadowScale, color: CGColor(gray: 0, alpha: 0.32))
+        // Мягкая тень вокруг — видно и на светлом, и на тёмном.
+        let shadowBlur = annotation.isText ? width * 0.18 : width * 1.1
+        context.setShadow(offset: .zero, blur: shadowBlur * shadowScale, color: CGColor(gray: 0, alpha: 0.32))
 
         switch annotation.shape {
         case .blur:
@@ -172,6 +306,16 @@ enum AnnotationPainter {
             context.strokePath()
         case let .arrow(from, to):
             drawArrow(from: from, to: to, width: width, in: context)
+        case let .text(origin, string):
+            guard !string.isEmpty else { return }
+            let attributed = NSAttributedString(
+                string: string,
+                attributes: textAttributes(size: width, color: annotation.color)
+            )
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
+            attributed.draw(at: origin)
+            NSGraphicsContext.restoreGraphicsState()
         }
     }
 
@@ -187,9 +331,9 @@ enum AnnotationPainter {
 
         // Линия заканчивается внутри наконечника, чтобы не торчала из острия.
         let shaftEnd = CGPoint(x: to.x - ux * head * 0.7, y: to.y - uy * head * 0.7)
-        let shape = CGMutablePath()
-        shape.move(to: from)
-        shape.addLine(to: shaftEnd)
+        let shaft = CGMutablePath()
+        shaft.move(to: from)
+        shaft.addLine(to: shaftEnd)
 
         let back = CGPoint(x: to.x - ux * head, y: to.y - uy * head)
         let left = CGPoint(x: back.x - uy * halfBase, y: back.y + ux * halfBase)
@@ -202,7 +346,7 @@ enum AnnotationPainter {
 
         // Линия и наконечник — одним слоем, чтобы тень не двоилась.
         context.beginTransparencyLayer(auxiliaryInfo: nil)
-        context.addPath(shape)
+        context.addPath(shaft)
         context.strokePath()
         context.setLineWidth(max(1, width * 0.5))
         context.addPath(tip)
@@ -232,9 +376,7 @@ enum AnnotationPainter {
         path.addLine(to: points[points.count - 1])
         return path
     }
-}
 
-extension AnnotationPainter {
     /// Рамка выделения для размытия, пока тянешь мышь.
     static func drawMarquee(_ raw: CGRect, scale: CGFloat, in context: CGContext) {
         let rect = raw.standardized
@@ -250,9 +392,7 @@ extension AnnotationPainter {
         context.setStrokeColor(CGColor(gray: 1, alpha: 0.95))
         context.stroke(rect)
     }
-}
 
-extension AnnotationPainter {
     /// Готовый кусочек размытия. Контекст с осью Y вниз — картинку переворачиваем.
     static func drawPatch(_ image: CGImage, at rect: CGRect, in context: CGContext) {
         context.saveGState()
@@ -260,5 +400,73 @@ extension AnnotationPainter {
         context.translateBy(x: rect.minX, y: rect.maxY)
         context.scaleBy(x: 1, y: -1)
         context.draw(image, in: CGRect(origin: .zero, size: rect.size))
+    }
+
+    /// Рамка вокруг выбранной правки.
+    static func drawSelection(_ bounds: CGRect, color: CGColor, scale: CGFloat, in context: CGContext) {
+        guard scale > 0 else { return }
+        let rect = bounds.insetBy(dx: -5 / scale, dy: -5 / scale)
+        let radius = 4 / scale
+        let path = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.addPath(path)
+        context.setFillColor(color.copy(alpha: 0.08) ?? color)
+        context.fillPath()
+        context.addPath(path)
+        context.setStrokeColor(color)
+        context.setLineWidth(1.5 / scale)
+        context.setLineDash(phase: 0, lengths: [5 / scale, 3 / scale])
+        context.strokePath()
+    }
+
+    /// Обрезка: затемнение вокруг, сетка третей, уголки-ручки.
+    static func drawCropOverlay(_ raw: CGRect, bounds: CGRect, scale: CGFloat, in context: CGContext) {
+        guard scale > 0 else { return }
+        let rect = raw.standardized
+        context.saveGState()
+        defer { context.restoreGState() }
+
+        let shade = CGMutablePath()
+        shade.addRect(bounds)
+        shade.addRect(rect)
+        context.addPath(shade)
+        context.setFillColor(CGColor(gray: 0, alpha: 0.55))
+        context.fillPath(using: .evenOdd)
+
+        context.setStrokeColor(CGColor(gray: 1, alpha: 0.35))
+        context.setLineWidth(1 / scale)
+        for step in 1...2 {
+            let x = rect.minX + rect.width * CGFloat(step) / 3
+            let y = rect.minY + rect.height * CGFloat(step) / 3
+            context.move(to: CGPoint(x: x, y: rect.minY))
+            context.addLine(to: CGPoint(x: x, y: rect.maxY))
+            context.move(to: CGPoint(x: rect.minX, y: y))
+            context.addLine(to: CGPoint(x: rect.maxX, y: y))
+        }
+        context.strokePath()
+
+        context.setStrokeColor(CGColor(gray: 1, alpha: 0.9))
+        context.setLineWidth(1 / scale)
+        context.stroke(rect)
+
+        let arm = min(22 / scale, rect.width / 3, rect.height / 3)
+        let thick = 4 / scale
+        let inset = thick / 2
+        context.setLineWidth(thick)
+        context.setLineCap(.round)
+        context.setStrokeColor(CGColor(gray: 1, alpha: 1))
+        let corners: [(CGPoint, CGFloat, CGFloat)] = [
+            (CGPoint(x: rect.minX + inset, y: rect.minY + inset), 1, 1),
+            (CGPoint(x: rect.maxX - inset, y: rect.minY + inset), -1, 1),
+            (CGPoint(x: rect.minX + inset, y: rect.maxY - inset), 1, -1),
+            (CGPoint(x: rect.maxX - inset, y: rect.maxY - inset), -1, -1),
+        ]
+        for (corner, sx, sy) in corners {
+            context.move(to: CGPoint(x: corner.x + arm * sx, y: corner.y))
+            context.addLine(to: corner)
+            context.addLine(to: CGPoint(x: corner.x, y: corner.y + arm * sy))
+        }
+        context.strokePath()
     }
 }

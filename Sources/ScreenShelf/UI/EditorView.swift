@@ -5,6 +5,7 @@ import SwiftUI
 struct EditorView: View {
     let model: EditorModel
     @Environment(AppState.self) private var state
+    @FocusState private var textFocused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
@@ -17,30 +18,47 @@ struct EditorView: View {
             }
             toolbar
         }
-        .frame(minWidth: 960, minHeight: 540)
+        .frame(minWidth: 1060, minHeight: 560)
         .background(Color(nsColor: .underPageBackgroundColor))
+        .onChange(of: model.isTyping) { _, typing in
+            if typing {
+                DispatchQueue.main.async { textFocused = true }
+            } else {
+                textFocused = false
+            }
+        }
     }
 
     // MARK: Холст
 
     /// Расположение на холсте (в точках окна).
     private struct Layout {
-        /// Вся композиция (с фоном, если он выбран).
+        /// Вся композиция (с фоном, если он показан).
         let frame: CGRect
-        /// Сам скрин.
+        /// Видимая часть скрина на экране.
         let image: CGRect
+        /// Какая часть скрина видна (пиксели).
+        let visible: CGRect
         /// Точек окна на пиксель картинки.
         let scale: CGFloat
         let cornerRadius: CGFloat
+        let showsBackground: Bool
+
+        /// Пиксель картинки → точка окна.
+        func point(_ pixel: CGPoint) -> CGPoint {
+            CGPoint(x: image.minX + (pixel.x - visible.minX) * scale,
+                    y: image.minY + (pixel.y - visible.minY) * scale)
+        }
     }
 
     private func layout(in size: CGSize) -> Layout {
-        let pixel = model.pixelSize
-        let padding = model.background == nil ? 0 : Beautifier.padding(for: pixel)
-        let total = CGSize(width: pixel.width + padding * 2, height: pixel.height + padding * 2)
+        let visible = model.visibleRect
+        let showsBackground = model.background != nil && model.tool != .crop
+        let padding = showsBackground ? Beautifier.padding(for: visible.size) : 0
+        let total = CGSize(width: visible.width + padding * 2, height: visible.height + padding * 2)
         let natural = CGSize(width: total.width / model.density, height: total.height / model.density)
         guard natural.width > 0, natural.height > 0, size.width > 0, size.height > 0 else {
-            return Layout(frame: .zero, image: .zero, scale: 0, cornerRadius: 0)
+            return Layout(frame: .zero, image: .zero, visible: visible, scale: 0, cornerRadius: 0, showsBackground: false)
         }
         // Вписываем по центру, не крупнее реального размера.
         let factor = min(1, size.width / natural.width, size.height / natural.height)
@@ -54,11 +72,12 @@ struct EditorView: View {
         let image = CGRect(
             x: frame.minX + padding * scale,
             y: frame.minY + padding * scale,
-            width: pixel.width * scale,
-            height: pixel.height * scale
+            width: visible.width * scale,
+            height: visible.height * scale
         )
-        let radius = model.background == nil ? 0 : Beautifier.radius(for: pixel) * scale
-        return Layout(frame: frame, image: image, scale: scale, cornerRadius: radius)
+        let radius = showsBackground ? Beautifier.radius(for: visible.size) * scale : 0
+        return Layout(frame: frame, image: image, visible: visible, scale: scale,
+                      cornerRadius: radius, showsBackground: showsBackground)
     }
 
     private var canvas: some View {
@@ -67,12 +86,15 @@ struct EditorView: View {
             let annotations = model.annotations
             let patches = model.patches
             let draft = model.draft
-            let pixelSize = model.pixelSize
-            let rounded = place.cornerRadius / max(place.scale, 0.0001)
-            let shadowPadding = Beautifier.padding(for: pixelSize)
+            let editingID = model.textEditing?.id
+            let selectedBounds = model.tool == .select ? model.selected?.bounds : nil
+            let cropDraft = model.tool == .crop ? model.cropDraft : nil
+            let fullRect = model.fullRect
+            let accent = NSColor.controlAccentColor.usingColorSpace(.sRGB)?.cgColor ?? CGColor(srgbRed: 0, green: 0.48, blue: 1, alpha: 1)
+            let shadowPadding = Beautifier.padding(for: place.visible.size)
 
             ZStack(alignment: .topLeading) {
-                if let style = model.background {
+                if place.showsBackground, let style = model.background {
                     Rectangle()
                         .fill(LinearGradient(
                             colors: style.colors.map { Color(red: $0.0, green: $0.1, blue: $0.2) },
@@ -87,12 +109,14 @@ struct EditorView: View {
                 Image(nsImage: model.baseImage)
                     .resizable()
                     .interpolation(.high)
-                    .frame(width: place.image.width, height: place.image.height)
+                    .frame(width: model.pixelSize.width * place.scale, height: model.pixelSize.height * place.scale)
+                    .offset(x: -place.visible.minX * place.scale, y: -place.visible.minY * place.scale)
+                    .frame(width: place.image.width, height: place.image.height, alignment: .topLeading)
                     .clipShape(RoundedRectangle(cornerRadius: place.cornerRadius, style: .continuous))
                     .shadow(
-                        color: .black.opacity(model.background == nil ? 0.3 : 0.4),
-                        radius: model.background == nil ? 22 : shadowPadding * place.scale * 0.22,
-                        y: model.background == nil ? 8 : shadowPadding * place.scale * 0.12
+                        color: .black.opacity(place.showsBackground ? 0.4 : 0.3),
+                        radius: place.showsBackground ? shadowPadding * place.scale * 0.22 : 22,
+                        y: place.showsBackground ? shadowPadding * place.scale * 0.12 : 8
                     )
                     .offset(x: place.image.minX, y: place.image.minY)
 
@@ -101,11 +125,13 @@ struct EditorView: View {
                     context.withCGContext { cg in
                         cg.translateBy(x: place.image.minX, y: place.image.minY)
                         cg.scaleBy(x: place.scale, y: place.scale)
-                        let bounds = CGRect(origin: .zero, size: pixelSize)
-                        cg.addPath(CGPath(roundedRect: bounds, cornerWidth: rounded, cornerHeight: rounded, transform: nil))
+                        cg.translateBy(x: -place.visible.minX, y: -place.visible.minY)
+                        let rounded = place.cornerRadius / place.scale
+                        cg.addPath(CGPath(roundedRect: place.visible, cornerWidth: rounded,
+                                          cornerHeight: rounded, transform: nil))
                         cg.clip()
 
-                        for annotation in annotations {
+                        for annotation in annotations where annotation.id != editingID {
                             if annotation.isBlur {
                                 if let patch = patches[annotation.id] {
                                     AnnotationPainter.drawPatch(patch.image, at: patch.rect, in: cg)
@@ -123,6 +149,12 @@ struct EditorView: View {
                                 AnnotationPainter.draw(draft, in: cg, shadowScale: place.scale)
                             }
                         }
+                        if let selectedBounds {
+                            AnnotationPainter.drawSelection(selectedBounds, color: accent, scale: place.scale, in: cg)
+                        }
+                        if let cropDraft {
+                            AnnotationPainter.drawCropOverlay(cropDraft, bounds: fullRect, scale: place.scale, in: cg)
+                        }
                     }
                 }
                 .allowsHitTesting(false)
@@ -133,20 +165,27 @@ struct EditorView: View {
                 DragGesture(minimumDistance: 0, coordinateSpace: .local)
                     .onChanged { value in
                         guard place.scale > 0, !model.saving else { return }
-                        if model.draft == nil {
-                            model.begin(at: imagePoint(value.startLocation, place: place))
-                        }
-                        model.move(to: imagePoint(value.location, place: place))
+                        model.drag(
+                            at: imagePoint(value.location, place: place),
+                            start: imagePoint(value.startLocation, place: place),
+                            tolerance: 8 / place.scale
+                        )
                     }
                     .onEnded { _ in
-                        model.end()
+                        model.dragEnded()
                     }
             )
-            .onHover { inside in
-                if inside {
-                    NSCursor.crosshair.push()
-                } else {
-                    NSCursor.pop()
+            .onContinuousHover { phase in
+                switch phase {
+                case .active:
+                    cursor.set()
+                case .ended:
+                    NSCursor.arrow.set()
+                }
+            }
+            .overlay(alignment: .topLeading) {
+                if let editing = model.textEditing, place.scale > 0 {
+                    textField(editing, place: place)
                 }
             }
         }
@@ -155,17 +194,51 @@ struct EditorView: View {
         .padding(.bottom, 14)
     }
 
-    /// Точка окна → пиксель картинки (с ограничением краями скрина).
+    /// Поле ввода прямо на скрине — тем же шрифтом, цветом и размером, что и итог.
+    private func textField(_ editing: TextEditing, place: Layout) -> some View {
+        let origin = place.point(editing.point)
+        let font = AnnotationPainter.font(size: max(editing.size * place.scale, 6))
+        return TextField("Текст", text: Binding(get: { model.textDraft }, set: { model.textDraft = $0 }))
+            .textFieldStyle(.plain)
+            .font(Font(font as CTFont))
+            .foregroundStyle(Color(cgColor: editing.ink.cgColor))
+            .shadow(color: .black.opacity(0.3), radius: editing.size * place.scale * 0.09)
+            .fixedSize()
+            .focused($textFocused)
+            .onSubmit { model.commitText() }
+            .onExitCommand { model.commitText() }
+            .padding(.horizontal, 4)
+            .background(
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
+            )
+            .offset(x: origin.x - 4, y: origin.y)
+    }
+
+    private var cursor: NSCursor {
+        switch model.tool {
+        case .select: return .arrow
+        case .text: return .iBeam
+        default: return .crosshair
+        }
+    }
+
+    /// Точка окна → пиксель картинки (с ограничением краями).
     private func imagePoint(_ location: CGPoint, place: Layout) -> CGPoint {
-        let x = (location.x - place.image.minX) / place.scale
-        let y = (location.y - place.image.minY) / place.scale
+        let x = (location.x - place.image.minX) / place.scale + place.visible.minX
+        let y = (location.y - place.image.minY) / place.scale + place.visible.minY
         return CGPoint(
-            x: min(max(x, 0), model.pixelSize.width),
-            y: min(max(y, 0), model.pixelSize.height)
+            x: min(max(x, place.visible.minX), place.visible.maxX),
+            y: min(max(y, place.visible.minY), place.visible.maxY)
         )
     }
 
     // MARK: Панель
+
+    /// Однобуквенные клавиши выключаются, пока печатаешь текст.
+    private func shortcut(_ key: Character) -> KeyboardShortcut? {
+        model.isTyping ? nil : KeyboardShortcut(KeyEquivalent(key), modifiers: [])
+    }
 
     private var toolbar: some View {
         HStack(spacing: 12) {
@@ -178,7 +251,7 @@ struct EditorView: View {
                     ) {
                         model.tool = tool
                     }
-                    .keyboardShortcut(KeyEquivalent(tool.key), modifiers: [])
+                    .keyboardShortcut(shortcut(tool.key))
                 }
             }
 
@@ -186,41 +259,53 @@ struct EditorView: View {
             options
             Spacer(minLength: 12)
 
-            backgroundPicker
-            separator
+            if model.tool != .crop {
+                backgroundPicker
+                separator
+            }
 
             HStack(spacing: 2) {
                 EditorIconButton(symbol: "arrow.uturn.backward", selected: false, help: "Отменить — ⌘Z") {
                     model.undo()
                 }
-                .keyboardShortcut("z", modifiers: .command)
+                .keyboardShortcut(model.isTyping ? nil : KeyboardShortcut("z", modifiers: .command))
                 .disabled(!model.canUndo)
 
                 EditorIconButton(symbol: "arrow.uturn.forward", selected: false, help: "Повторить — ⇧⌘Z") {
                     model.redo()
                 }
-                .keyboardShortcut("z", modifiers: [.command, .shift])
+                .keyboardShortcut(model.isTyping ? nil : KeyboardShortcut("z", modifiers: [.command, .shift]))
                 .disabled(!model.canRedo)
             }
 
             separator
 
-            Button("Отмена") { state.closeEditor(model) }
-                .keyboardShortcut(.cancelAction)
+            Button("Отмена") {
+                if model.tool == .crop {
+                    model.cancelCrop()
+                } else {
+                    state.closeEditor(model)
+                }
+            }
+            .keyboardShortcut(model.isTyping ? nil : KeyboardShortcut.cancelAction)
 
             Button {
-                state.finishEditing(model)
+                if model.tool == .crop {
+                    model.finishCrop()
+                } else {
+                    state.finishEditing(model)
+                }
             } label: {
                 ZStack {
-                    Text("Готово").opacity(model.saving ? 0 : 1)
+                    Text(model.tool == .crop ? "Обрезать" : "Готово").opacity(model.saving ? 0 : 1)
                     if model.saving {
                         ProgressView().controlSize(.small)
                     }
                 }
-                .frame(minWidth: 56)
+                .frame(minWidth: 64)
             }
             .buttonStyle(.borderedProminent)
-            .keyboardShortcut(.defaultAction)
+            .keyboardShortcut(model.isTyping ? nil : KeyboardShortcut.defaultAction)
             .disabled(model.saving)
         }
         .padding(.horizontal, 12)
@@ -234,20 +319,48 @@ struct EditorView: View {
     private var backgroundPicker: some View {
         HStack(spacing: 4) {
             EditorBackgroundDot(style: nil, selected: model.background == nil) {
-                model.background = nil
+                model.setBackground(nil)
             }
             ForEach(BeautyStyle.allCases) { style in
                 EditorBackgroundDot(style: style, selected: model.background == style) {
-                    model.background = style
+                    model.setBackground(style)
                 }
             }
         }
     }
 
-    /// Настройки текущего инструмента.
+    /// Настройки текущего инструмента (или выбранной правки).
     @ViewBuilder
     private var options: some View {
-        if model.tool == .blur {
+        switch model.tool {
+        case .blur:
+            blurOptions
+        case .crop:
+            hint("Тяни углы и края · внутри — двигать · Shift — квадрат")
+            Button("Сбросить") { model.resetCrop() }
+                .controlSize(.small)
+        case .select:
+            if let selected = model.selected {
+                if selected.isBlur {
+                    blurOptions
+                } else {
+                    inkOptions(activeInk: selected.ink)
+                }
+                separator
+                EditorIconButton(symbol: "trash", selected: false, help: "Удалить — ⌫") {
+                    model.deleteSelected()
+                }
+                .keyboardShortcut(model.isTyping ? nil : KeyboardShortcut(.delete, modifiers: []))
+            } else {
+                hint("Нажми на правку, чтобы выбрать и двигать · двойной клик по тексту — изменить")
+            }
+        default:
+            inkOptions(activeInk: model.textEditing?.ink ?? model.ink)
+        }
+    }
+
+    private var blurOptions: some View {
+        HStack(spacing: 12) {
             Picker("", selection: Binding(get: { model.blurKind }, set: { model.blurKind = $0 })) {
                 ForEach(BlurKind.allCases) { kind in
                     Text(kind.title).tag(kind)
@@ -268,12 +381,16 @@ struct EditorView: View {
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }
-            .help("Сила: на максимуме — гладкое пятно. Двигай сразу после выделения — область обновится")
-        } else {
+            .help("Сила: на максимуме — гладкое пятно")
+        }
+    }
+
+    private func inkOptions(activeInk: InkColor) -> some View {
+        HStack(spacing: 12) {
             HStack(spacing: 4) {
                 ForEach(InkColor.allCases) { ink in
-                    EditorColorDot(ink: ink, selected: model.ink == ink) {
-                        model.ink = ink
+                    EditorColorDot(ink: ink, selected: activeInk == ink) {
+                        model.chooseInk(ink)
                     }
                 }
             }
@@ -283,11 +400,19 @@ struct EditorView: View {
             HStack(spacing: 2) {
                 ForEach(InkWidth.allCases) { width in
                     EditorWidthButton(width: width, selected: model.inkWidth == width) {
-                        model.inkWidth = width
+                        model.chooseWidth(width)
                     }
                 }
             }
         }
+    }
+
+    private func hint(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 11))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .truncationMode(.tail)
     }
 
     private var separator: some View {
@@ -396,6 +521,6 @@ private struct EditorWidthButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("Линия: \(width.title.lowercased())")
+        .help("Размер: \(width.title.lowercased())")
     }
 }

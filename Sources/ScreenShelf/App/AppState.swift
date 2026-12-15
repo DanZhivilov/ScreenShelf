@@ -476,8 +476,8 @@ final class AppState {
             (screen.height * 0.85 - chrome.height) / model.pointSize.height
         )
         let size = CGSize(
-            width: max(960, model.pointSize.width * factor + chrome.width),
-            height: max(540, model.pointSize.height * factor + chrome.height)
+            width: max(1060, model.pointSize.width * factor + chrome.width),
+            height: max(560, model.pointSize.height * factor + chrome.height)
         )
 
         WindowManager.shared.show(
@@ -499,6 +499,7 @@ final class AppState {
     /// запоминает правки, чтобы их можно было поменять позже, и кладёт результат в буфер.
     func finishEditing(_ model: EditorModel) {
         guard !model.saving else { return }
+        model.prepareForSave()
         let current = history.first { $0.id == model.item.id } ?? model.item
         guard model.dirty else {
             closeEditor(model)
