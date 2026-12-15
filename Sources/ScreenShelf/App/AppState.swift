@@ -192,7 +192,7 @@ final class AppState {
         DebugLog.write("=== START, bundle: \(Bundle.main.bundleURL.path)")
         BackgroundCursor.enable()
         FrontAppTracker.shared.start()
-        OCRService.warmUp()
+        // Модели распознавания не грузим заранее — только при первом скрине (экономит память).
         registerHotKey()
         startUpdateChecks()
         if UserDefaults.standard.bool(forKey: Self.welcomeKey) {

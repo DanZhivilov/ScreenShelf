@@ -30,14 +30,24 @@ final class WindowManager {
         window.center()
         windows[id] = window
 
-        NotificationCenter.default.addObserver(
+        let observer = ObserverToken()
+        observer.token = NotificationCenter.default.addObserver(
             forName: NSWindow.willCloseNotification,
             object: window,
             queue: .main
-        ) { [weak self] _ in
+        ) { [weak self, weak window] _ in
             MainActor.assumeIsolated {
                 self?.windows[id] = nil
+                // Слушатель больше не нужен — убираем, чтобы не копился.
+                if let token = observer.token {
+                    NotificationCenter.default.removeObserver(token)
+                    observer.token = nil
+                }
                 onClose?()
+                // Отпускаем содержимое окна (картинки редактора и т.п.) сразу после закрытия.
+                DispatchQueue.main.async {
+                    window?.contentViewController = nil
+                }
             }
         }
 
@@ -48,4 +58,9 @@ final class WindowManager {
     func close(id: String) {
         windows[id]?.close()
     }
+}
+
+/// Хранит токен подписки, чтобы снять её из самого обработчика.
+private final class ObserverToken {
+    var token: NSObjectProtocol?
 }

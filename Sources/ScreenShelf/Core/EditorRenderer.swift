@@ -20,7 +20,34 @@ struct EditDocument: Codable {
 
 /// Сборка итоговой картинки и запись поверх исходного файла.
 enum EditorRenderer {
-    private static let ciContext = CIContext(options: [.cacheIntermediates: false])
+    // Движок Core Image живёт только пока открыт редактор, потом освобождается.
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var sharedContext: CIContext?
+    nonisolated(unsafe) private static var sessions = 0
+
+    /// Редактор открылся.
+    static func beginSession() {
+        lock.lock()
+        sessions += 1
+        lock.unlock()
+    }
+
+    /// Редактор закрылся — когда закрыт последний, память движка возвращается системе.
+    static func endSession() {
+        lock.lock()
+        sessions = max(0, sessions - 1)
+        if sessions == 0 { sharedContext = nil }
+        lock.unlock()
+    }
+
+    private static var ciContext: CIContext {
+        lock.lock()
+        defer { lock.unlock() }
+        if let context = sharedContext { return context }
+        let context = CIContext(options: [.cacheIntermediates: false])
+        if sessions > 0 { sharedContext = context }
+        return context
+    }
 
     static func rgbSpace(of image: CGImage) -> CGColorSpace {
         if let space = image.colorSpace, space.model == .rgb { return space }

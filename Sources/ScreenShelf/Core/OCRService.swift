@@ -35,13 +35,16 @@ enum OCRService {
         }
     }
 
-    static func recognize(url: URL, timeout: TimeInterval = 30) async -> [OCRLine] {
-        guard let image = Thumbnailer.cgImage(url: url, maxPixelSize: 2000) else { return [] }
+    static func recognize(url: URL, timeout: TimeInterval = 45) async -> [OCRLine] {
+        // 1600 px хватает для имени файла, а работы меньше в полтора раза.
+        guard let image = Thumbnailer.cgImage(url: url, maxPixelSize: 1600) else { return [] }
         return await withCheckedContinuation { continuation in
             let once = ResumeOnce()
-            DispatchQueue.global(qos: .utility).async {
+            // .background — энергоэффективные ядра M-чипа: без нагрева и вентиляторов.
+            DispatchQueue.global(qos: .background).async {
                 let started = Date()
-                let lines = perform(on: image)
+                // Временные объекты распознавания освобождаются сразу после скрина.
+                let lines = autoreleasepool { perform(on: image) }
                 DebugLog.write("ocr took \(String(format: "%.1f", Date().timeIntervalSince(started)))s")
                 once { continuation.resume(returning: lines) }
             }
@@ -59,6 +62,8 @@ enum OCRService {
         request.recognitionLevel = .accurate
         request.recognitionLanguages = ["ru-RU", "en-US"]
         request.usesLanguageCorrection = true
+        // Мелкий текст на имя не влияет — пропускаем его, это быстрее.
+        request.minimumTextHeight = 0.008
         let handler = VNImageRequestHandler(cgImage: image, options: [:])
         do {
             try handler.perform([request])

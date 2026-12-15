@@ -173,7 +173,12 @@ final class EditorModel {
         blurKind = BlurKind(rawValue: defaults.string(forKey: "editorBlurKind") ?? "") ?? .blur
         blurStrength = defaults.object(forKey: "editorBlurStrength") as? Double ?? 0.85
 
+        EditorRenderer.beginSession()
         refreshPatches()
+    }
+
+    deinit {
+        EditorRenderer.endSession()
     }
 
     // MARK: История
