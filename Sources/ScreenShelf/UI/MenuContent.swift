@@ -74,6 +74,5 @@ struct MenuContent: View {
         }
 
         Button("Выйти") { NSApplication.shared.terminate(nil) }
-            .keyboardShortcut("q")
     }
 }

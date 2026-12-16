@@ -192,6 +192,7 @@ final class AppState {
         DebugLog.write("=== START, bundle: \(Bundle.main.bundleURL.path)")
         BackgroundCursor.enable()
         FrontAppTracker.shared.start()
+        WindowManager.shared.installCloseShortcuts()
         // Модели распознавания не грузим заранее — только при первом скрине (экономит память).
         registerHotKey()
         startUpdateChecks()
