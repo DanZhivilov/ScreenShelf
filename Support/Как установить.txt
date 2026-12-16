@@ -8,7 +8,7 @@ ScreenShelf — порядок в скриншотах
 
 Открой Терминал (⌘+Пробел → «Терминал»), вставь строку и нажми Enter:
 
-curl -fsSL https://raw.githubusercontent.com/ZhivilovDaniil/ScreenShelf/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Dan52-dev/ScreenShelf/main/install.sh | bash
 
 Всё. Обновления дальше приходят сами.
 

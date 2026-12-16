@@ -20,7 +20,7 @@
 Requires an Apple Silicon Mac (M1–M5) and macOS 26 or later. Paste into Terminal:
 
 ```
-curl -fsSL https://raw.githubusercontent.com/ZhivilovDaniil/ScreenShelf/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Dan52-dev/ScreenShelf/main/install.sh | bash
 ```
 
 ScreenShelf installs into Applications and launches. Updates arrive automatically: the menu-bar icon shows "Update available".
@@ -30,7 +30,7 @@ ScreenShelf installs into Applications and launches. Updates arrive automaticall
 Only Command Line Tools are needed (no full Xcode): `xcode-select --install`.
 
 ```
-git clone https://github.com/ZhivilovDaniil/ScreenShelf.git
+git clone https://github.com/Dan52-dev/ScreenShelf.git
 cd ScreenShelf
 bash build.sh --run
 ```
