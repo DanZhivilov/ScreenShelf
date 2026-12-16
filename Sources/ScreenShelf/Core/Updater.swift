@@ -11,7 +11,7 @@ struct AvailableUpdate: Equatable, Sendable {
 /// Автообновление через GitHub Releases.
 /// В интернет уходит только запрос «какая последняя версия» — никаких данных.
 enum Updater {
-    static let repo = "Dan52-dev/ScreenShelf"
+    static let repo = "DanZhivilov/ScreenShelf"
     static let assetName = "ScreenShelf.zip"
 
     enum CheckError: Error {

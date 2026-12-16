@@ -1,8 +1,8 @@
 #!/bin/bash
 # Установка ScreenShelf одной строкой:
-#   curl -fsSL https://raw.githubusercontent.com/Dan52-dev/ScreenShelf/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/DanZhivilov/ScreenShelf/main/install.sh | bash
 set -e
-REPO="Dan52-dev/ScreenShelf"
+REPO="DanZhivilov/ScreenShelf"
 
 echo "▸ Проверяю Mac..."
 if [ "$(uname -m)" != "arm64" ]; then
