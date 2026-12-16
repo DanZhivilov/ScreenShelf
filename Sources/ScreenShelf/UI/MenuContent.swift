@@ -14,13 +14,9 @@ struct MenuContent: View {
         }
 
         if let update = state.availableUpdate {
-            Button(state.installingUpdate ? "Обновляю…" : "Доступно обновление \(update.version)") {
-                state.installUpdate()
+            Button(state.installingUpdate ? "Обновляю…" : "Доступно обновление \(update.version)…") {
+                state.showUpdateWindow()
             }
-            .disabled(state.installingUpdate)
-        }
-        if let status = state.updateStatus {
-            Text(status)
         }
 
         Divider()
@@ -44,6 +40,11 @@ struct MenuContent: View {
         ))
         Button("Настройки…") { state.showSettings() }
             .keyboardShortcut(",")
+        if !state.isDeveloperBuild {
+            Button("Проверить обновления…") {
+                Task { await state.checkForUpdates(manual: true, alertIfNone: true) }
+            }
+        }
 
         if let error = state.updateError {
             Divider()

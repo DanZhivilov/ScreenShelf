@@ -1,17 +1,37 @@
 import Foundation
+import Security
 
 struct AvailableUpdate: Equatable, Sendable {
     let version: String
     let url: URL
+    /// «Что нового» — текст релиза на GitHub.
+    let notes: String
 }
 
 /// Автообновление через GitHub Releases.
 /// В интернет уходит только запрос «какая последняя версия» — никаких данных.
 enum Updater {
     static let repo = "ZhivilovDaniil/ScreenShelf"
+    static let assetName = "ScreenShelf.zip"
 
-    enum UpdateError: Error {
-        case download, noApp, unpack
+    enum CheckError: Error {
+        case network, badResponse
+    }
+
+    enum UpdateError: LocalizedError {
+        case translocated, notWritable, download, unpack, noApp, wrongApp, badSignature
+
+        var errorDescription: String? {
+            switch self {
+            case .translocated: return "Сначала перетащи ScreenShelf в «Программы», потом обнови."
+            case .notWritable: return "Нет прав на папку с приложением. Перетащи ScreenShelf в «Программы»."
+            case .download: return "Не удалось скачать обновление. Проверь интернет и попробуй ещё раз."
+            case .unpack: return "Архив обновления повреждён. Попробуй ещё раз позже."
+            case .noApp: return "В архиве обновления нет приложения."
+            case .wrongApp: return "Скачалась не та версия. Попробуй ещё раз позже."
+            case .badSignature: return "Подпись обновления не прошла проверку — оно не установлено."
+            }
+        }
     }
 
     static var currentVersion: String {
@@ -36,51 +56,151 @@ enum Updater {
             let browser_download_url: URL
         }
         let tag_name: String
+        let body: String?
         let assets: [Asset]
     }
 
-    /// nil — обновления нет (или нет интернета).
-    static func checkLatest() async -> AvailableUpdate? {
+    // MARK: Проверка
+
+    /// nil — у тебя последняя версия. Ошибка — не получилось спросить GitHub.
+    static func checkLatest() async throws -> AvailableUpdate? {
         guard let api = URL(string: "https://api.github.com/repos/\(repo)/releases/latest") else { return nil }
         var request = URLRequest(url: api)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.timeoutInterval = 15
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              (response as? HTTPURLResponse)?.statusCode == 200,
-              let release = try? JSONDecoder().decode(Release.self, from: data) else { return nil }
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await URLSession.shared.data(for: request)
+        } catch {
+            throw CheckError.network
+        }
+        guard (response as? HTTPURLResponse)?.statusCode == 200,
+              let release = try? JSONDecoder().decode(Release.self, from: data) else {
+            throw CheckError.badResponse
+        }
+
         let version = release.tag_name.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
         guard isNewer(version, than: currentVersion),
-              let asset = release.assets.first(where: { $0.name == "ScreenShelf.zip" }) else { return nil }
-        return AvailableUpdate(version: version, url: asset.browser_download_url)
+              let asset = release.assets.first(where: { $0.name == assetName }) else { return nil }
+        return AvailableUpdate(version: version, url: asset.browser_download_url, notes: release.body ?? "")
     }
 
-    /// Скачивает новую версию, подменяет приложение и перезапускает его.
+    // MARK: Установка
+
+    /// Скачивает новую версию, проверяет её и передаёт подмену маленькому скрипту,
+    /// который дождётся выхода приложения, заменит его и запустит заново.
+    /// После успешного возврата приложение нужно закрыть.
     static func install(_ update: AvailableUpdate) async throws {
         let fm = FileManager.default
-        let (downloaded, response) = try await URLSession.shared.download(from: update.url)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw UpdateError.download }
+        let currentApp = Bundle.main.bundleURL
+
+        // Запущено прямо из «Загрузок» (macOS спрятала копию) — подменять нечего.
+        guard !currentApp.path.contains("/AppTranslocation/") else { throw UpdateError.translocated }
+        guard fm.isWritableFile(atPath: currentApp.deletingLastPathComponent().path) else { throw UpdateError.notWritable }
+
+        let downloaded: URL
+        do {
+            let (file, response) = try await URLSession.shared.download(from: update.url)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+                try? fm.removeItem(at: file)
+                throw UpdateError.download
+            }
+            downloaded = file
+        } catch let error as UpdateError {
+            throw error
+        } catch {
+            throw UpdateError.download
+        }
 
         let work = fm.temporaryDirectory.appendingPathComponent("ScreenShelfUpdate-\(UUID().uuidString)")
-        try fm.createDirectory(at: work, withIntermediateDirectories: true)
-        let zip = work.appendingPathComponent("ScreenShelf.zip")
-        try fm.moveItem(at: downloaded, to: zip)
+        do {
+            try fm.createDirectory(at: work, withIntermediateDirectories: true)
+            let zip = work.appendingPathComponent(assetName)
+            try fm.moveItem(at: downloaded, to: zip)
 
-        guard run("/usr/bin/ditto", ["-x", "-k", zip.path, work.path]) == 0 else { throw UpdateError.unpack }
-        guard let newApp = findApp(in: work) else { throw UpdateError.noApp }
+            guard run("/usr/bin/ditto", ["-x", "-k", zip.path, work.appendingPathComponent("unpacked").path]) == 0 else {
+                throw UpdateError.unpack
+            }
+            guard let newApp = findApp(in: work.appendingPathComponent("unpacked")) else { throw UpdateError.noApp }
 
-        // Подмена после выхода: сначала копия рядом, потом замена — старое не пропадёт, если что-то пойдёт не так.
+            // Это точно ScreenShelf и точно новее?
+            guard let info = Bundle(url: newApp)?.infoDictionary,
+                  info["CFBundleIdentifier"] as? String == Bundle.main.bundleIdentifier,
+                  let newVersion = info["CFBundleShortVersionString"] as? String,
+                  isNewer(newVersion, than: currentVersion) else { throw UpdateError.wrongApp }
+
+            // Подписано тем же сертификатом, что и текущая версия?
+            guard signatureIsTrusted(newApp) else { throw UpdateError.badSignature }
+
+            try startSwap(newApp: newApp, currentApp: currentApp, work: work)
+        } catch {
+            try? fm.removeItem(at: work)
+            throw error
+        }
+    }
+
+    /// Подмена после выхода приложения. Старая версия убирается только когда новая уже на месте,
+    /// а если что-то пошло не так — возвращается обратно.
+    private static func startSwap(newApp: URL, currentApp: URL, work: URL) throws {
         let script = """
-        sleep 1
-        /usr/bin/ditto "$0" "$1.new" && rm -rf "$1" && mv "$1.new" "$1"
-        /usr/bin/xattr -dr com.apple.quarantine "$1" 2>/dev/null
-        open "$1"
-        rm -rf "$2"
+        new="$0"; dst="$1"; work="$2"; pid="$3"
+        i=0
+        while /bin/kill -0 "$pid" 2>/dev/null && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+        rm -rf "$dst.new" "$dst.old"
+        if /usr/bin/ditto "$new" "$dst.new" && mv "$dst" "$dst.old" && mv "$dst.new" "$dst"; then
+            rm -rf "$dst.old"
+        else
+            [ -d "$dst" ] || mv "$dst.old" "$dst"
+            rm -rf "$dst.new"
+        fi
+        /usr/bin/xattr -dr com.apple.quarantine "$dst" 2>/dev/null
+        /usr/bin/open "$dst"
+        rm -rf "$work"
         """
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
-        process.arguments = ["-c", script, newApp.path, Bundle.main.bundlePath, work.path]
+        process.arguments = [
+            "-c", script,
+            newApp.path, currentApp.path, work.path,
+            String(ProcessInfo.processInfo.processIdentifier)
+        ]
         try process.run()
     }
+
+    // MARK: Подпись
+
+    /// Новая версия должна быть подписана тем же сертификатом, что и текущая.
+    /// Если текущая подписана без сертификата (ad-hoc, версии до перехода на постоянную подпись),
+    /// проверяем только, что подпись цела и файлы не испорчены.
+    static func signatureIsTrusted(_ app: URL) -> Bool {
+        var newCode: SecStaticCode?
+        guard SecStaticCodeCreateWithPath(app as CFURL, [], &newCode) == errSecSuccess,
+              let newCode else { return false }
+
+        var requirement: SecRequirement?
+        var current: SecStaticCode?
+        if SecStaticCodeCreateWithPath(Bundle.main.bundleURL as CFURL, [], &current) == errSecSuccess,
+           let current, hasCertificate(current) {
+            guard SecCodeCopyDesignatedRequirement(current, [], &requirement) == errSecSuccess,
+                  requirement != nil else { return false }
+        }
+
+        let flags = SecCSFlags(rawValue: UInt32(kSecCSCheckAllArchitectures) | UInt32(kSecCSStrictValidate))
+        return SecStaticCodeCheckValidity(newCode, flags, requirement) == errSecSuccess
+    }
+
+    private static func hasCertificate(_ code: SecStaticCode) -> Bool {
+        var info: CFDictionary?
+        guard SecCodeCopySigningInformation(code, SecCSFlags(rawValue: UInt32(kSecCSSigningInformation)), &info) == errSecSuccess,
+              let info,
+              let dict = (info as NSDictionary) as? [String: Any],
+              let certificates = dict[kSecCodeInfoCertificates as String] as? [Any] else { return false }
+        return !certificates.isEmpty
+    }
+
+    // MARK: Вспомогательное
 
     private static func findApp(in dir: URL) -> URL? {
         guard let enumerator = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: nil) else { return nil }
@@ -95,6 +215,8 @@ enum Updater {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
         do {
             try process.run()
         } catch {

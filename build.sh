@@ -37,7 +37,18 @@ fi
 cp build/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
 echo "▸ Подпись..."
-codesign --force --sign - "$APP"
+# Постоянный сертификат (создаётся один раз: ./setup-signing.sh).
+# С ним macOS не спрашивает доступ к папке заново после каждого обновления.
+SIGN_ID="ScreenShelf Signing"
+if security find-identity -p codesigning 2>/dev/null | grep -q "\"$SIGN_ID\""; then
+    codesign --force --sign "$SIGN_ID" "$APP"
+elif [ "${1:-}" = "--release" ]; then
+    echo "✗ Нет сертификата «${SIGN_ID}». Запусти один раз: ./setup-signing.sh"
+    exit 1
+else
+    echo "  (нет сертификата «${SIGN_ID}» — подписываю временно; запусти ./setup-signing.sh)"
+    codesign --force --sign - "$APP"
+fi
 
 if [ "${1:-}" = "--release" ]; then
     echo "▸ Упаковка версии для друзей..."

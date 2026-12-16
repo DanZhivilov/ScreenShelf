@@ -106,8 +106,7 @@ struct SettingsView: View {
                             Task { await state.checkForUpdates(manual: true) }
                         }
                         if let update = state.availableUpdate {
-                            Button("Установить \(update.version)") { state.installUpdate() }
-                                .disabled(state.installingUpdate)
+                            Button("Установить \(update.version)…") { state.showUpdateWindow() }
                         }
                         if let status = state.updateStatus {
                             Text(status).font(.caption).foregroundStyle(.secondary)

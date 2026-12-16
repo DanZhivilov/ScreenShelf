@@ -207,6 +207,8 @@ final class AppState {
     var availableUpdate: AvailableUpdate?
     var installingUpdate = false
     var updateStatus: String?
+    /// Ошибка установки — показывается в окне обновления.
+    var updateInstallError: String?
     var checkUpdates: Bool = UserDefaults.standard.object(forKey: "checkUpdates") as? Bool ?? true {
         didSet {
             UserDefaults.standard.set(checkUpdates, forKey: "checkUpdates")
@@ -214,6 +216,11 @@ final class AppState {
         }
     }
     var currentVersion: String { Updater.currentVersion }
+
+    private enum UpdateKeys {
+        static let skipped = "skippedUpdateVersion"
+        static let remindAfter = "updateRemindAfter"
+    }
 
     @ObservationIgnored private var updateScheduler: NSBackgroundActivityScheduler?
 
@@ -239,27 +246,104 @@ final class AppState {
         updateScheduler = scheduler
     }
 
-    func checkForUpdates(manual: Bool = false) async {
+    /// manual — человек сам нажал «Проверить». alertIfNone — ответить окошком (из меню),
+    /// а не строкой статуса (в настройках).
+    func checkForUpdates(manual: Bool = false, alertIfNone: Bool = false) async {
         if manual { updateStatus = "Проверяю…" }
-        let update = await Updater.checkLatest()
-        availableUpdate = update
-        if manual {
-            updateStatus = update == nil ? "У тебя последняя версия" : nil
+        do {
+            let update = try await Updater.checkLatest()
+            availableUpdate = update
+            if manual {
+                updateStatus = update == nil ? "У тебя последняя версия" : nil
+                if update != nil {
+                    showUpdateWindow()
+                } else if alertIfNone {
+                    showUpdateAlert("У тебя последняя версия", "ScreenShelf \(currentVersion) — самая свежая.")
+                }
+            } else if let update, shouldRemind(about: update) {
+                showUpdateWindow()
+            }
+        } catch {
+            DebugLog.write("update check failed: \(error)")
+            if manual {
+                updateStatus = "Не получилось проверить — нет интернета?"
+                if alertIfNone {
+                    showUpdateAlert("Не получилось проверить обновления", "Проверь интернет и попробуй ещё раз.")
+                }
+            }
         }
+    }
+
+    /// Сам показываем окно, только если человек не пропустил эту версию и не просил напомнить позже.
+    private func shouldRemind(about update: AvailableUpdate) -> Bool {
+        let d = UserDefaults.standard
+        if d.string(forKey: UpdateKeys.skipped) == update.version { return false }
+        if let until = d.object(forKey: UpdateKeys.remindAfter) as? Date, until > Date() { return false }
+        return true
+    }
+
+    /// Окно «Доступна ScreenShelf X»: что нового и кнопки.
+    func showUpdateWindow() {
+        guard availableUpdate != nil else { return }
+        if !installingUpdate { updateInstallError = nil }
+        WindowManager.shared.show(
+            id: "update",
+            title: "",
+            size: CGSize(width: 460, height: 400),
+            onClose: { AppState.shared.postponeUpdateReminder() }
+        ) {
+            UpdateView().environment(self)
+        }
+    }
+
+    /// «Напомнить позже» — снова покажем примерно через сутки.
+    func remindLater() {
+        postponeUpdateReminder()
+        WindowManager.shared.close(id: "update")
+    }
+
+    /// «Пропустить» — эту версию больше не предлагаем сами (в меню она всё равно видна).
+    func skipUpdate() {
+        if let version = availableUpdate?.version {
+            UserDefaults.standard.set(version, forKey: UpdateKeys.skipped)
+        }
+        WindowManager.shared.close(id: "update")
+    }
+
+    func postponeUpdateReminder() {
+        guard !installingUpdate else { return }
+        UserDefaults.standard.set(Date().addingTimeInterval(20 * 60 * 60), forKey: UpdateKeys.remindAfter)
     }
 
     func installUpdate() {
         guard let update = availableUpdate, !installingUpdate else { return }
         installingUpdate = true
         updateStatus = nil
+        updateInstallError = nil
+        DebugLog.write("update \(update.version): installing")
         Task {
             do {
                 try await Updater.install(update)
+                DebugLog.write("update \(update.version): handed off, quitting")
                 NSApplication.shared.terminate(nil)
             } catch {
+                DebugLog.write("update \(update.version) failed: \(error)")
                 installingUpdate = false
-                updateStatus = "Не удалось обновиться — попробуй позже"
+                let message = (error as? LocalizedError)?.errorDescription ?? "Не удалось обновиться — попробуй позже."
+                updateInstallError = message
+                updateStatus = message
             }
+        }
+    }
+
+    private func showUpdateAlert(_ title: String, _ text: String) {
+        DispatchQueue.main.async {
+            NSApp.activate()
+            let alert = NSAlert()
+            alert.messageText = title
+            alert.informativeText = text
+            alert.addButton(withTitle: "OK")
+            alert.runModal()
         }
     }
 
