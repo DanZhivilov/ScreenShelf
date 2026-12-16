@@ -2,29 +2,32 @@
 
 <img src="ScreenShelf-icon.png" width="128" alt="ScreenShelf icon">
 
-Приложение в строке меню macOS, которое наводит порядок в скриншотах.
+**A macOS menu-bar app that keeps your screenshots tidy.**
 
-- **Умные имена.** Каждый новый скрин и запись экрана получают понятное имя из текста на картинке и приложения, в котором сделан скрин: `vscode-ошибка-миграции.png` вместо `Снимок экрана 2026-12-14 в 21.58.41.png`.
-- **Приватность.** Номера карт, телефоны, почты, суммы и токены никогда не попадают в имя файла. Текст распознаётся на Маке, скрины никуда не уходят. В интернет — только проверка обновлений раз в день (можно выключить).
-- **Полочка.** Сразу после скрина в углу всплывает стеклянная полочка (Liquid Glass): перетащи скрин в Telegram, скопируй, переименуй или отправь в корзину.
-- **Несколько сразу.** Выдели несколько скринов и перетащи или отправь их вместе.
-- **Настраиваемая.** Цвет стекла (6 готовых + любой из палитры), прозрачность, время скрытия от 1 до 60 секунд. Пока открыты настройки, полочка видна — изменения сразу на глазах.
-- **Меняет размер.** Тяни за левый верхний угол: шире и выше (до 8 карточек), двойной клик — стандартный размер.
-- **Лёгкое.** Никакого опроса в фоне — только события файловой системы. В простое 0% CPU и 0 пробуждений, приложение весит 1,4 МБ.
+![Swift](https://img.shields.io/badge/Swift-F05138?logo=swift&logoColor=white) ![SwiftUI](https://img.shields.io/badge/SwiftUI-0D96F6?logo=swift&logoColor=white) ![Vision](https://img.shields.io/badge/Apple_Vision-000?logo=apple&logoColor=white) ![macOS 26](https://img.shields.io/badge/macOS_26+-000?logo=apple&logoColor=white)
 
-## Установка
+- **Smart names.** Every new screenshot and screen recording gets a meaningful name from the text in the image and the app it was taken in: `vscode-migration-error.png` instead of `Screenshot 2026-12-14 at 21.58.41.png`.
+- **Private by design.** Card numbers, phones, emails, amounts and tokens never end up in a file name. Text is recognized on-device and screenshots never leave your Mac. The only network call is a daily update check (can be turned off).
+- **The shelf.** Right after a screenshot, a Liquid Glass shelf pops up in the corner: drag the shot into Telegram, copy, rename or trash it.
+- **Multi-select.** Select several shots and drag or send them together.
+- **Customizable.** Glass color (6 presets or any from the palette), opacity, auto-hide from 1 to 60 seconds, with live preview while settings are open.
+- **Resizable.** Drag the top-left corner to make it wider and taller (up to 8 cards); double-click to reset.
+- **Lightweight.** No background polling, only file-system events. 0% CPU and zero wake-ups when idle; the app is 1.4 MB.
+- **One-click updates** with release notes.
 
-Нужен Mac на Apple Silicon (M1–M5) и macOS 26 или новее. Открой Терминал и вставь:
+## Install
+
+Requires an Apple Silicon Mac (M1–M5) and macOS 26 or later. Paste into Terminal:
 
 ```
 curl -fsSL https://raw.githubusercontent.com/ZhivilovDaniil/ScreenShelf/main/install.sh | bash
 ```
 
-ScreenShelf установится в «Программы» и запустится. Обновления приходят сами — в меню значка появится «Доступно обновление».
+ScreenShelf installs into Applications and launches. Updates arrive automatically: the menu-bar icon shows "Update available".
 
-## Сборка из исходников
+## Build from source
 
-Нужны Command Line Tools (полный Xcode не нужен): `xcode-select --install`.
+Only Command Line Tools are needed (no full Xcode): `xcode-select --install`.
 
 ```
 git clone https://github.com/ZhivilovDaniil/ScreenShelf.git
@@ -32,23 +35,23 @@ cd ScreenShelf
 bash build.sh --run
 ```
 
-## Как пользоваться
+## Usage
 
-| Действие | Что делает |
+| Action | What it does |
 |---|---|
-| ⌘⇧3 / ⌘⇧4 / ⌘⇧5 | Скрин → полочка всплывает сама, файл переименовывается |
-| Клик по имени | Переименовать |
-| Клик по картинке | Выделить (можно несколько) |
-| Двойной клик | Открыть |
-| Перетаскивание | Перетащить файл(ы) в любое приложение |
-| Правый клик | Показать в Finder, вернуть исходное имя |
-| ⌥⇧S | Показать / скрыть полочку |
-| Левый верхний угол | Изменить размер полочки |
+| ⌘⇧3 / ⌘⇧4 / ⌘⇧5 | Take a screenshot: the shelf pops up, the file is renamed |
+| Click the name | Rename |
+| Click the image | Select (multiple allowed) |
+| Double-click | Open |
+| Drag | Drag file(s) into any app |
+| Right-click | Show in Finder, restore original name |
+| ⌥⇧S | Show / hide the shelf |
+| Top-left corner | Resize the shelf |
 
-ScreenShelf следит за папкой, куда macOS сохраняет скриншоты.
-Сменить её: ⌘⇧5 → «Параметры» → «Сохранить в», затем в меню значка — «Перечитать папку скриншотов».
+ScreenShelf watches the folder where macOS saves screenshots. To change it: ⌘⇧5 → Options → Save to, then "Reload screenshot folder" in the menu-bar icon.
 
-## Устройство
+## How it works
 
-Swift + SwiftUI, Swift Package без Xcode-проекта. Распознавание текста — Vision, полочка — `NSPanel` с `glassEffect`.
-Тесты: `swift test`.
+Swift + SwiftUI as a Swift Package, no Xcode project. Text recognition with Vision, the shelf is an `NSPanel` with `glassEffect`. Tests: `swift test`.
+
+The app UI is in Russian.
