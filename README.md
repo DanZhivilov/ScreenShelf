@@ -12,6 +12,9 @@
 - **Multi-select.** Select several shots and drag or send them together.
 - **Pin, undo, stitch.** Pin important shots to the top (they never get pushed out), undo a delete in one click, stitch several shots into one long image.
 - **Search and archive.** Find any shot by the text in it (personal data is never stored). Optionally move old unpinned shots into an archive folder — nothing is ever deleted.
+- **Hide private info in one click.** Card numbers, phones, emails, amounts and tokens on a screenshot get blurred automatically, as regular editor edits you can adjust later.
+- **Translate** the text on a screenshot with Apple's on-device translator.
+- **Quiet mode.** Optionally, the shelf won't pop up over full-screen video or presentations.
 - **Text and links.** Copy all the text from a screenshot, or open a link or QR code from it after a confirmation. All on-device.
 - **Customizable.** Glass color (6 presets or any from the palette), opacity, auto-hide from 1 to 60 seconds, with live preview while settings are open.
 - **Resizable.** Drag the top-left corner to make it wider and taller (up to 8 cards); double-click to reset.

@@ -76,6 +76,7 @@ struct SettingsView: View {
                     get: { !state.pausePopup },
                     set: { state.pausePopup = !$0 }
                 ))
+                Toggle("Не всплывать поверх видео и презентаций на весь экран", isOn: $state.quietInFullScreen)
                 Toggle("Сразу копировать новый скрин в буфер", isOn: $state.autoCopyNew)
                 Picker("Убирать старые скрины в архив", selection: $state.archiveAfterDays) {
                     Text("Никогда").tag(0)

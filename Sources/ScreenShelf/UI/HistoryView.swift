@@ -170,7 +170,9 @@ private struct HistoryTile: View {
                 Button(item.isPinned ? "Открепить" : "Закрепить наверху") { state.togglePin(item) }
                 Button("Копировать") { state.copy(item) }
                 if !item.isVideo {
+                    Button("Скрыть личное") { state.redactPrivate(item) }
                     Button("Скопировать текст") { state.copyText(item) }
+                    Button("Перевести текст") { state.translateText(item) }
                     Button("Открыть ссылку или QR-код…") { state.findLinks(item) }
                     Button("Редактировать…") { state.openEditor(item) }
                 }

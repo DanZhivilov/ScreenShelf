@@ -15,6 +15,9 @@ enum Patterns {
     static let digitRun = make(#"\+?\d(?:[\s\-()]*\d){4,}"#)
     static let longToken = make(#"[A-Z0-9_\-]{16,}"#)
 
+    /// Что «Скрыть личное» закрывает на скрине: токены, почты, суммы, номера карт и телефонов.
+    static let sensitive: [NSRegularExpression] = [secretPrefix, email, amount, digitRun, longToken]
+
     private static let privacyOrder: [NSRegularExpression] = [
         secretPrefix, email, url, domain, amount, digitRun, longToken,
     ]

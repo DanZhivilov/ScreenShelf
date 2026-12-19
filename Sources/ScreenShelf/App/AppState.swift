@@ -141,6 +141,12 @@ final class AppState {
         }
     }
     var copyHotKeyError: String?
+    /// Не всплывать поверх приложений, открытых на весь экран (видео, презентации).
+    var quietInFullScreen: Bool = UserDefaults.standard.bool(forKey: "quietInFullScreen") {
+        didSet { UserDefaults.standard.set(quietInFullScreen, forKey: "quietInFullScreen") }
+    }
+    /// Последний скрин сделан в полноэкранном приложении — полочку не показываем.
+    @ObservationIgnored private var quietNow = false
     /// Сразу класть новый скрин в буфер обмена.
     var autoCopyNew: Bool = UserDefaults.standard.bool(forKey: "autoCopyNew") {
         didSet { UserDefaults.standard.set(autoCopyNew, forKey: "autoCopyNew") }
@@ -455,8 +461,12 @@ final class AppState {
             pending.insert(placeholder, at: 0)
             queue?.enqueue(Job(url: url, app: app, placeholderID: placeholder.id))
         }
+        quietNow = quietInFullScreen && FullScreenDetector.isFullScreen(bundleID: app?.bundleID)
+        if quietNow {
+            DebugLog.write("quiet: full-screen app, shelf stays hidden")
+        }
         // Полочка всплывает сразу, не дожидаясь обработки.
-        if !pausePopup {
+        if !pausePopup && !quietNow {
             shelf.show()
         }
         shelf.relayoutSoon()
@@ -481,7 +491,7 @@ final class AppState {
         if autoCopyNew, !item.failed, !item.isVideo {
             copy(item)
         }
-        if !pausePopup {
+        if !pausePopup && !quietNow {
             shelf.show()
             DebugLog.write("shelf shown")
         }
@@ -844,6 +854,73 @@ final class AppState {
         history[index].pinned = history[index].isPinned ? nil : true
         store.save(history)
         shelf.relayoutSoon()
+    }
+
+    /// «Скрыть личное»: размывает номера карт, телефоны, почты, суммы и токены.
+    /// Это обычные правки: оригинал в резервной копии, поправить можно в редакторе.
+    func redactPrivate(_ item: HistoryItem) {
+        guard !item.isVideo, !item.failed else { return }
+        let current = history.first { $0.id == item.id } ?? item
+        let id = current.id
+        let url = current.currentURL
+        shelf.showToast("Ищу личное на скрине…", symbol: "eye.slash")
+        Task {
+            let outcome = await Task.detached(priority: .userInitiated) { () -> Int? in
+                try? Redactor.apply(itemID: id, url: url)
+            }.value
+            guard let count = outcome else {
+                shelf.showToast("Не получилось — скрин не изменён", symbol: "exclamationmark.triangle")
+                return
+            }
+            guard count > 0 else {
+                shelf.showToast("Личного не нашёл — скрин не изменён", symbol: "checkmark.shield")
+                return
+            }
+            await refreshThumbnail(current)
+            copy(current)
+            shelf.showToast(
+                "Скрыто: \(count) · скрин в буфере",
+                symbol: "eye.slash",
+                actionTitle: "Поправить"
+            ) { AppState.shared.openEditor(current) }
+        }
+    }
+
+    /// Переводит текст со скрина (ru → en, остальное → ru) системным переводчиком, без сети.
+    func translateText(_ item: HistoryItem) {
+        guard !item.isVideo, !item.failed else { return }
+        shelf.showToast("Перевожу…", symbol: "character.bubble")
+        let url = item.currentURL
+        Task {
+            let extracted = await OCRService.extract(url: url)
+            do {
+                let result = try await ScreenTranslator.translate(extracted.text)
+                shelf.toast = nil
+                showTranslation(result)
+            } catch {
+                let message = (error as? LocalizedError)?.errorDescription ?? "Не получилось перевести"
+                Log.ocr.error("Translate failed: \(error.localizedDescription, privacy: .public)")
+                shelf.showToast(message, symbol: "exclamationmark.circle")
+            }
+        }
+    }
+
+    private func showTranslation(_ result: ScreenTranslator.Result) {
+        let wasHeld = shelf.holdOpen
+        shelf.holdOpen = true
+        defer { shelf.holdOpen = wasHeld }
+        NSApp.activate()
+        let alert = NSAlert()
+        alert.messageText = "Перевод: \(result.sourceName) → \(result.targetName)"
+        alert.informativeText = String(result.text.prefix(2000))
+        alert.addButton(withTitle: "Скопировать")
+        alert.addButton(withTitle: "Закрыть")
+        if alert.runModal() == .alertFirstButtonReturn {
+            let pasteboard = NSPasteboard.general
+            pasteboard.clearContents()
+            pasteboard.setString(result.text, forType: .string)
+            shelf.showToast("Перевод скопирован", symbol: "doc.on.clipboard")
+        }
     }
 
     /// Распознаёт весь текст на скрине и кладёт его в буфер.

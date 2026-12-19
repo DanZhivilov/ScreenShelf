@@ -125,7 +125,9 @@ struct ShelfCard: View {
                 Button("Показать в Finder") { state.reveal(item) }
                 Button(item.isPinned ? "Открепить" : "Закрепить наверху") { state.togglePin(item) }
                 if !item.isVideo {
+                    Button("Скрыть личное") { state.redactPrivate(item) }
                     Button("Скопировать текст") { state.copyText(item) }
+                    Button("Перевести текст") { state.translateText(item) }
                     Button("Открыть ссылку или QR-код…") { state.findLinks(item) }
                     Divider()
                     Button("Редактировать…") { state.openEditor(item) }
