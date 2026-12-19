@@ -135,7 +135,85 @@ final class ShelfController {
         } else {
             AppState.shared.hasNewScreens = false
             show()
+            activateKeyboard()
         }
+    }
+
+    // MARK: Клавиатура (когда полочку открыли хоткеем, как Spotlight)
+
+    /// Скрин, выбранный стрелками, — к нему прокручивается список.
+    var keyboardFocusID: UUID?
+    @ObservationIgnored private var keyMonitor: Any?
+
+    func activateKeyboard() {
+        guard let panel else { return }
+        panel.makeKey()
+        if keyMonitor == nil {
+            keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+                MainActor.assumeIsolated {
+                    AppState.shared.shelf.handleKey(event)
+                }
+            }
+        }
+        if hoveringID == nil, let first = AppState.shared.readyShelfItems.first {
+            hoveringID = first.id
+            keyboardFocusID = first.id
+        }
+    }
+
+    private func deactivateKeyboard() {
+        if let keyMonitor {
+            NSEvent.removeMonitor(keyMonitor)
+        }
+        keyMonitor = nil
+        keyboardFocusID = nil
+    }
+
+    /// nil — клавиша обработана полочкой; иначе событие идёт дальше (например, в поле ввода).
+    func handleKey(_ event: NSEvent) -> NSEvent? {
+        guard let panel, panel.isKeyWindow, event.window === panel else { return event }
+        // Печатают в поле переименования или поиска — не мешаем.
+        if panel.firstResponder is NSText { return event }
+        let state = AppState.shared
+        let items = state.readyShelfItems
+        let index = items.firstIndex { $0.id == hoveringID }
+        func focus(_ newIndex: Int) {
+            guard items.indices.contains(newIndex) else { return }
+            hoveringID = items[newIndex].id
+            keyboardFocusID = items[newIndex].id
+        }
+        let command = event.modifierFlags.contains(.command)
+        switch event.keyCode {
+        case 125: // ↓
+            focus(min((index ?? -1) + 1, items.count - 1))
+        case 126: // ↑
+            focus(max((index ?? items.count) - 1, 0))
+        case 36, 76: // Enter
+            if let index { state.open(items[index]) }
+        case 49: // Пробел — посмотреть поверх всех окон
+            if let index, !items[index].isVideo {
+                FloatingShotController.shared.show(items[index].currentURL)
+            } else if let index {
+                state.open(items[index])
+            }
+        case 51, 117: // ⌫
+            if let index {
+                let next = index + 1 < items.count ? items[index + 1].id : (index > 0 ? items[index - 1].id : nil)
+                state.trash(items[index])
+                hoveringID = next
+                keyboardFocusID = next
+            }
+        case 53: // Esc
+            hide()
+        default:
+            if command, event.charactersIgnoringModifiers?.lowercased() == "c", let index {
+                state.copy(items[index])
+                showToast("Скопировано", symbol: "doc.on.doc")
+                return nil
+            }
+            return event
+        }
+        return nil
     }
 
     func show() {
@@ -207,6 +285,7 @@ final class ShelfController {
         hoveringID = nil
         toastTask?.cancel()
         toast = nil
+        deactivateKeyboard()
         searching = false
         query = ""
         selection = []

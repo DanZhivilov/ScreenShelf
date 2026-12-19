@@ -126,6 +126,7 @@ struct ShelfCard: View {
                 Button(item.isPinned ? "Открепить" : "Закрепить наверху") { state.togglePin(item) }
                 if !item.isVideo {
                     Button("Поверх всех окон") { FloatingShotController.shared.show(item.currentURL) }
+                    Button("Пипетка цвета") { FloatingShotController.shared.show(item.currentURL, pickColor: true) }
                     Button("Скрыть личное") { state.redactPrivate(item) }
                     Button("Скопировать текст") { state.copyText(item) }
                     Button("Перевести текст") { state.translateText(item) }

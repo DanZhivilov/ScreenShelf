@@ -147,6 +147,13 @@ final class AppState {
     }
     /// Последний скрин сделан в полноэкранном приложении — полочку не показываем.
     @ObservationIgnored private var quietNow = false
+    /// Встряхнуть мышку при перетаскивании — показать полочку.
+    var shakeToShow: Bool = UserDefaults.standard.bool(forKey: "shakeToShow") {
+        didSet {
+            UserDefaults.standard.set(shakeToShow, forKey: "shakeToShow")
+            ShakeDetector.shared.setEnabled(shakeToShow)
+        }
+    }
     /// Сразу класть новый скрин в буфер обмена.
     var autoCopyNew: Bool = UserDefaults.standard.bool(forKey: "autoCopyNew") {
         didSet { UserDefaults.standard.set(autoCopyNew, forKey: "autoCopyNew") }
@@ -237,6 +244,8 @@ final class AppState {
         WindowManager.shared.installCloseShortcuts()
         // Модели распознавания не грузим заранее — только при первом скрине (экономит память).
         registerHotKey()
+        ShakeDetector.shared.onShake = { AppState.shared.shelf.show() }
+        ShakeDetector.shared.setEnabled(shakeToShow)
         startUpdateChecks()
         if UserDefaults.standard.bool(forKey: Self.welcomeKey) {
             startWatching()

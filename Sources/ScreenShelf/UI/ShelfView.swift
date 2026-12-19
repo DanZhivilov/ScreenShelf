@@ -36,20 +36,30 @@ struct ShelfView: View {
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, minHeight: 56)
                 } else {
-                    ScrollView(.vertical) {
-                        VStack(spacing: Self.cardSpacing) {
-                            ForEach(items) { item in
-                                ShelfCard(item: item)
-                                    .transition(
-                                        reduceMotion
-                                            ? .opacity
-                                            : .move(edge: .top).combined(with: .opacity)
-                                    )
+                    ScrollViewReader { proxy in
+                        ScrollView(.vertical) {
+                            VStack(spacing: Self.cardSpacing) {
+                                ForEach(items) { item in
+                                    ShelfCard(item: item)
+                                        .id(item.id)
+                                        .transition(
+                                            reduceMotion
+                                                ? .opacity
+                                                : .move(edge: .top).combined(with: .opacity)
+                                        )
+                                }
+                            }
+                        }
+                        .scrollIndicators(contentHeight > listHeight + 1 ? .automatic : .never)
+                        .frame(height: listHeight)
+                        // Стрелки на клавиатуре — список едет за выбранным скрином.
+                        .onChange(of: state.shelf.keyboardFocusID) { _, id in
+                            guard let id else { return }
+                            withAnimation(.easeInOut(duration: 0.15)) {
+                                proxy.scrollTo(id)
                             }
                         }
                     }
-                    .scrollIndicators(contentHeight > listHeight + 1 ? .automatic : .never)
-                    .frame(height: listHeight)
                 }
 
                 if let toast = state.shelf.toast {
