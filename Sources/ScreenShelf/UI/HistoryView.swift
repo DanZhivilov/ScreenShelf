@@ -189,6 +189,9 @@ private struct HistoryTile: View {
                 Button("Показать в Finder") { state.reveal(item) }
                 Button(item.isPinned ? "Открепить" : "Закрепить наверху") { state.togglePin(item) }
                 Button("Копировать") { state.copy(item) }
+                if item.isVideo {
+                    Button("Сделать GIF") { state.makeGIF(item) }
+                }
                 if !item.isVideo {
                     Button("Поверх всех окон") { FloatingShotController.shared.show(item.currentURL) }
                     Button("Скрыть личное") { state.redactPrivate(item) }

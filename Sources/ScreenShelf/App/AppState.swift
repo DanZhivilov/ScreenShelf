@@ -968,6 +968,40 @@ final class AppState {
         }
     }
 
+    /// Запись экрана → GIF рядом с ней, сразу в буфере (как файл, чтобы анимация не потерялась).
+    func makeGIF(_ item: HistoryItem) {
+        guard item.isVideo, !item.failed else { return }
+        shelf.showToast("Делаю GIF…", symbol: "film.stack")
+        let url = item.currentURL
+        Task {
+            let made = await Task.detached(priority: .userInitiated) {
+                try? await GIFMaker.make(from: url)
+            }.value
+            guard let made else {
+                shelf.showToast("Не получилось сделать GIF", symbol: "exclamationmark.triangle")
+                return
+            }
+            let gif = HistoryItem(
+                originalName: made.url.lastPathComponent,
+                currentURL: made.url,
+                category: item.category,
+                app: item.app,
+                date: Date(),
+                isVideo: false,
+                duration: nil
+            )
+            history.insert(gif, at: 0)
+            history = HistoryStore.trimmed(history)
+            store.save(history)
+            copyFiles([gif])
+            shelf.showToast(
+                made.trimmed ? "GIF готов: первые 15 секунд, в буфере" : "GIF готов и скопирован",
+                symbol: "checkmark.circle.fill"
+            )
+            shelf.relayoutSoon()
+        }
+    }
+
     /// Распознаёт весь текст на скрине и кладёт его в буфер.
     func copyText(_ item: HistoryItem) {
         guard !item.isVideo, !item.failed else { return }

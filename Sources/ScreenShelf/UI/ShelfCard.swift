@@ -124,6 +124,9 @@ struct ShelfCard: View {
                 Button("Переименовать") { shelf.renamingID = item.id }
                 Button("Показать в Finder") { state.reveal(item) }
                 Button(item.isPinned ? "Открепить" : "Закрепить наверху") { state.togglePin(item) }
+                if item.isVideo {
+                    Button("Сделать GIF") { state.makeGIF(item) }
+                }
                 if !item.isVideo {
                     Button("Поверх всех окон") { FloatingShotController.shared.show(item.currentURL) }
                     Button("Пипетка цвета") { FloatingShotController.shared.show(item.currentURL, pickColor: true) }
