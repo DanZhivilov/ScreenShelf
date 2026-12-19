@@ -495,10 +495,26 @@ final class AppState {
         let query = shelf.query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard shelf.searching, !query.isEmpty else { return shelfItems }
         let pinnedFirst = history.filter(\.isPinned) + history.filter { !$0.isPinned }
-        return pinnedFirst.filter { item in
-            item.displayName.localizedStandardContains(query)
-                || (item.app?.localizedStandardContains(query) ?? false)
-                || (item.searchText?.localizedStandardContains(query) ?? false)
+        return pinnedFirst.filter { matches($0, query: query) }
+    }
+
+    /// Поиск: имя файла, приложение и распознанный текст (без учёта регистра и ё/е).
+    func matches(_ item: HistoryItem, query: String) -> Bool {
+        item.displayName.localizedStandardContains(query)
+            || (item.app?.localizedStandardContains(query) ?? false)
+            || (item.searchText?.localizedStandardContains(query) ?? false)
+    }
+
+    /// Окно «История»: все скрины сеткой.
+    func showHistory() {
+        WindowManager.shared.show(
+            id: "history",
+            title: "История ScreenShelf",
+            size: CGSize(width: 880, height: 620),
+            resizable: true,
+            onClose: { HistoryBrowser.shared.reset() }
+        ) {
+            HistoryView().environment(self)
         }
     }
 

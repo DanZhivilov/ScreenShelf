@@ -165,6 +165,12 @@ struct ShelfView: View {
             }
             .help(state.shelf.searching ? "Закрыть поиск" : "Поиск по имени и тексту на скринах")
             Button {
+                state.showHistory()
+            } label: {
+                Image(systemName: "square.grid.2x2")
+            }
+            .help("Все скрины — История")
+            Button {
                 state.shelf.pinned.toggle()
             } label: {
                 Image(systemName: state.shelf.pinned ? "pin.fill" : "pin")

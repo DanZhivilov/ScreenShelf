@@ -52,6 +52,8 @@ bash build.sh --run
 | Select 2+ shots → stack button | Stitch them into one long image |
 | Trash → "Вернуть" | Undo the delete |
 | Magnifier in the header | Search all history by name, app or text on the screenshot |
+| Grid button / ⌘Y in the menu | History window: all shots in a grid with search and filters |
+| ⌥⇧C (turn on in Settings) | Copy the latest screenshot without opening the shelf |
 | ⌥⇧S | Show / hide the shelf |
 | Top-left corner | Resize the shelf |
 
