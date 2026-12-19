@@ -20,5 +20,8 @@ struct ScreenShelfApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppState.shared.start()
+        // Пункты ScreenShelf в меню «Службы» Finder.
+        NSApp.servicesProvider = ServiceProvider.shared
+        NSUpdateDynamicServices()
     }
 }

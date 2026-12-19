@@ -20,6 +20,45 @@
 	<string>10</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>26.0</string>
+	<key>NSServices</key>
+	<array>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict><key>default</key><string>ScreenShelf: скрыть личное</string></dict>
+			<key>NSMessage</key>
+			<string>redactFiles</string>
+			<key>NSPortName</key>
+			<string>ScreenShelf</string>
+			<key>NSRequiredContext</key>
+			<dict/>
+			<key>NSSendFileTypes</key>
+			<array><string>public.image</string></array>
+		</dict>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict><key>default</key><string>ScreenShelf: на полочку</string></dict>
+			<key>NSMessage</key>
+			<string>addToShelf</string>
+			<key>NSPortName</key>
+			<string>ScreenShelf</string>
+			<key>NSRequiredContext</key>
+			<dict/>
+			<key>NSSendFileTypes</key>
+			<array><string>public.image</string><string>public.movie</string></array>
+		</dict>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict><key>default</key><string>ScreenShelf: поверх всех окон</string></dict>
+			<key>NSMessage</key>
+			<string>floatFiles</string>
+			<key>NSPortName</key>
+			<string>ScreenShelf</string>
+			<key>NSRequiredContext</key>
+			<dict/>
+			<key>NSSendFileTypes</key>
+			<array><string>public.image</string></array>
+		</dict>
+	</array>
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSHighResolutionCapable</key>

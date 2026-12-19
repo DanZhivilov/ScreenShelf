@@ -861,17 +861,15 @@ final class AppState {
     /// Файлы не переименовываются и не переносятся — полочка просто держит их под рукой.
     func addDropped(_ urls: [URL]) {
         let known = Set(history.map { $0.currentURL.standardizedFileURL.path })
-        let fresh = urls.filter { url in
-            url.isFileURL
-                && InboxWatcher.supported.contains(url.pathExtension.lowercased())
-                && !known.contains(url.standardizedFileURL.path)
+        let supported = urls.filter { url in
+            url.isFileURL && InboxWatcher.supported.contains(url.pathExtension.lowercased())
         }
-        guard !fresh.isEmpty else {
-            if !urls.isEmpty {
-                shelf.showToast("Полочка берёт только картинки и видео", symbol: "exclamationmark.circle")
-            }
+        if supported.isEmpty, !urls.isEmpty {
+            shelf.showToast("Полочка берёт только картинки и видео", symbol: "exclamationmark.circle")
             return
         }
+        let fresh = supported.filter { !known.contains($0.standardizedFileURL.path) }
+        guard !fresh.isEmpty else { return }
         for url in fresh {
             let ext = url.pathExtension.lowercased()
             history.insert(HistoryItem(
@@ -891,6 +889,19 @@ final class AppState {
             symbol: "tray.and.arrow.down"
         )
         shelf.relayoutSoon()
+    }
+
+    /// «Службы» → «ScreenShelf: скрыть личное» для любых картинок из Finder:
+    /// кладём их на полочку и размываем личное (оригиналы — в резервной копии).
+    func redactFromService(_ urls: [URL]) {
+        addDropped(urls)
+        let paths = Set(urls.map { $0.standardizedFileURL.path })
+        let items = history.filter { !$0.isVideo && paths.contains($0.currentURL.standardizedFileURL.path) }
+        guard !items.isEmpty else { return }
+        shelf.show()
+        for item in items.prefix(10) {
+            redactPrivate(item)
+        }
     }
 
     /// Закрепить наверху / открепить. Закреплённые не вытесняются новыми скринами.
