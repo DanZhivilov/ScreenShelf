@@ -112,6 +112,7 @@ struct ShelfView: View {
                     .menuIndicator(.hidden)
                     .fixedSize()
                     .help("Склеить или собрать в PDF")
+                    .accessibilityLabel("Ещё: склеить или собрать в PDF")
                 }
                 Button {
                     state.share(selected)
@@ -129,6 +130,7 @@ struct ShelfView: View {
                     Image(systemName: "xmark.circle")
                 }
                 .help("Снять выделение")
+                .accessibilityLabel("Снять выделение")
             }
         }
         .buttonStyle(.plain)
@@ -164,24 +166,28 @@ struct ShelfView: View {
                 Image(systemName: state.shelf.searching ? "xmark.circle.fill" : "magnifyingglass")
             }
             .help(state.shelf.searching ? "Закрыть поиск" : "Поиск по имени и тексту на скринах")
+            .accessibilityLabel(state.shelf.searching ? "Закрыть поиск" : "Поиск")
             Button {
                 state.showHistory()
             } label: {
                 Image(systemName: "square.grid.2x2")
             }
             .help("Все скрины — История")
+            .accessibilityLabel("История скринов")
             Button {
                 state.shelf.pinned.toggle()
             } label: {
                 Image(systemName: state.shelf.pinned ? "pin.fill" : "pin")
             }
             .help(state.shelf.pinned ? "Открепить" : "Закрепить")
+            .accessibilityLabel(state.shelf.pinned ? "Открепить полочку" : "Закрепить полочку")
             Button {
                 state.shelf.hide()
             } label: {
                 Image(systemName: "xmark")
             }
             .help("Скрыть")
+            .accessibilityLabel("Скрыть полочку")
         }
         .buttonStyle(.plain)
         .font(.system(size: 12, weight: .medium))

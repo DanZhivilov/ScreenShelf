@@ -33,6 +33,7 @@ final class HistoryBrowser {
 /// Все скрины сеткой: поиск по имени, приложению и тексту, фильтры, перетаскивание и действия.
 struct HistoryView: View {
     @Environment(AppState.self) private var state
+    @FocusState private var searchFocused: Bool
 
     private var browser: HistoryBrowser { HistoryBrowser.shared }
 
@@ -64,6 +65,17 @@ struct HistoryView: View {
                         set: { HistoryBrowser.shared.query = $0 }
                     ))
                     .textFieldStyle(.plain)
+                    .focused($searchFocused)
+                    .onExitCommand { HistoryBrowser.shared.query = "" }
+                    if !browser.query.isEmpty {
+                        Button {
+                            HistoryBrowser.shared.query = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Очистить поиск")
+                    }
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
@@ -125,6 +137,14 @@ struct HistoryView: View {
             .padding(.vertical, 8)
         }
         .frame(minWidth: 640, minHeight: 420)
+        .background {
+            // ⌘F — сразу к поиску.
+            Button("") { searchFocused = true }
+                .keyboardShortcut("f", modifiers: .command)
+                .opacity(0)
+                .allowsHitTesting(false)
+        }
+        .onAppear { searchFocused = true }
     }
 }
 

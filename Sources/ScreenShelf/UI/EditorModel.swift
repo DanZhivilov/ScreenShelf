@@ -181,6 +181,44 @@ final class EditorModel {
         EditorRenderer.endSession()
     }
 
+    // MARK: Найти личное
+
+    /// Идёт поиск личного на скрине.
+    var findingPrivate = false
+
+    /// Добавляет размытия поверх номеров карт и телефонов, почт, сумм и токенов.
+    /// Это обычные правки: их можно подвинуть, удалить или отменить ⌘Z.
+    func addPrivateBlurs() {
+        guard !findingPrivate else { return }
+        if isTyping { commitText() }
+        findingPrivate = true
+        errorText = nil
+        let input = Unchecked(value: base)
+        let size = pixelSize
+        Task {
+            let rects = await Task.detached(priority: .userInitiated) {
+                Redactor.sensitiveRects(in: input.value, pixelSize: size)
+            }.value
+            findingPrivate = false
+            let existing: [CGRect] = annotations.compactMap { annotation in
+                if case let .blur(rect, _, _) = annotation.shape { return rect.standardized }
+                return nil
+            }
+            let fresh = rects.filter { rect in
+                !existing.contains { $0.contains(CGPoint(x: rect.midX, y: rect.midY)) }
+            }
+            guard !fresh.isEmpty else {
+                errorText = existing.isEmpty ? "Личного не нашёл — ничего не скрыто" : "Всё личное уже скрыто"
+                return
+            }
+            pushUndo()
+            for rect in fresh {
+                annotations.append(Annotation(shape: .blur(rect, .blur, 1), ink: .black, width: unit * 4))
+            }
+            refreshPatches()
+        }
+    }
+
     // MARK: История
 
     private func pushUndo() {

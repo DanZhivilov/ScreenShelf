@@ -255,6 +255,15 @@ struct EditorView: View {
                 }
             }
 
+            EditorIconButton(
+                symbol: "wand.and.stars",
+                selected: false,
+                help: "Найти и скрыть личное: карты, телефоны, почты, суммы, токены"
+            ) {
+                model.addPrivateBlurs()
+            }
+            .disabled(model.findingPrivate)
+
             separator
             options
             Spacer(minLength: 12)

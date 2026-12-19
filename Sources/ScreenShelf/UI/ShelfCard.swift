@@ -224,6 +224,7 @@ struct ShelfCard: View {
         }
         .buttonStyle(.plain)
         .help(help)
+        .accessibilityLabel(help)
     }
 
     private func commitRename() {
