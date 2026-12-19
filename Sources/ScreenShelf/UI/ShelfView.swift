@@ -133,8 +133,9 @@ struct ShelfView: View {
                 Spacer()
                 if !selected.filter({ !$0.isVideo }).isEmpty {
                     Menu {
-                        if selected.filter({ !$0.isVideo }).count >= 2 {
-                            Button("Склеить в длинную картинку") { state.stitch(selected) }
+                        Button("Шпаргалка поверх окон") {
+                            let images = selected.filter { !$0.isVideo }.sorted { $0.date < $1.date }
+                            FloatingShotController.shared.show(images.map(\.currentURL))
                         }
                         Button("Собрать в PDF") { state.exportPDF(selected) }
                     } label: {
@@ -143,8 +144,8 @@ struct ShelfView: View {
                     .menuStyle(.borderlessButton)
                     .menuIndicator(.hidden)
                     .fixedSize()
-                    .help("Склеить или собрать в PDF")
-                    .accessibilityLabel("Ещё: склеить или собрать в PDF")
+                    .help("Шпаргалка поверх окон или PDF")
+                    .accessibilityLabel("Ещё: шпаргалка или PDF")
                 }
                 Button {
                     state.share(selected)

@@ -10,17 +10,39 @@ final class FloatingShotController {
     private var panels: [FloatingShotPanel] = []
 
     func show(_ url: URL, pickColor: Bool = false) {
-        guard let image = NSImage(contentsOf: url), image.size.width > 0, image.size.height > 0 else { return }
+        show([url], pickColor: pickColor)
+    }
+
+    /// Один скрин — окошко по его размеру. Несколько — шпаргалка: скрины друг под другом,
+    /// листаются колесом или двумя пальцами, щипок приближает.
+    func show(_ urls: [URL], pickColor: Bool = false) {
+        // Уменьшенные копии (до 2000 px): чётко на экране и без лишней памяти.
+        let images: [NSImage] = urls.prefix(Self.maxImages).compactMap { url in
+            guard let pointSize = NSImage(contentsOf: url)?.size, pointSize.width > 0, pointSize.height > 0,
+                  let cg = Thumbnailer.cgImage(url: url, maxPixelSize: 2000)
+            else { return nil }
+            return NSImage(cgImage: cg, size: pointSize)
+        }
+        guard !images.isEmpty else { return }
+        let files = Array(urls.prefix(Self.maxImages))
+
         let screen = ShelfController.cursorScreen().visibleFrame
-        let factor = min(1, screen.width * 0.5 / image.size.width, screen.height * 0.5 / image.size.height)
-        let size = NSSize(
-            width: max(120, (image.size.width * factor).rounded()),
-            height: max(80, (image.size.height * factor).rounded())
-        )
-        // Каждое следующее окошко — чуть смещено, чтобы не лечь ровно поверх прошлого.
+        let widest = images.map(\.size.width).max() ?? 400
+        let single = images.count == 1
+        let width: CGFloat
+        if single, let size = images.first?.size {
+            let factor = min(1, screen.width * 0.5 / size.width, screen.height * 0.5 / size.height)
+            width = max(120, (size.width * factor).rounded())
+        } else {
+            width = max(240, min(widest, screen.width * 0.36).rounded())
+        }
+        let contentHeight = images.reduce(0) { $0 + width * $1.size.height / $1.size.width }
+            + CGFloat(images.count - 1) * SheetDocumentView.gap
+        let height = max(80, min(contentHeight, screen.height * (single ? 0.5 : 0.75)).rounded())
+        let size = NSSize(width: width, height: height)
+
         let shift = CGFloat(panels.count % 6) * 24
         let origin = NSPoint(x: screen.midX - size.width / 2 + shift, y: screen.midY - size.height / 2 - shift)
-
         let panel = FloatingShotPanel(
             contentRect: NSRect(origin: origin, size: size),
             styleMask: [.borderless, .nonactivatingPanel, .resizable],
@@ -35,27 +57,43 @@ final class FloatingShotController {
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hasShadow = true
-        panel.contentAspectRatio = size
-        panel.minSize = NSSize(width: 80, height: 60)
+        panel.minSize = NSSize(width: 120, height: 80)
+        if single { panel.contentAspectRatio = size }
 
-        let view = FloatingShotView(frame: NSRect(origin: .zero, size: size))
-        view.image = image
-        view.fileURL = url
-        view.picking = pickColor
-        view.imageScaling = .scaleProportionallyUpOrDown
-        view.autoresizingMask = [.width, .height]
-        view.wantsLayer = true
-        view.layer?.cornerRadius = 10
-        view.layer?.masksToBounds = true
-        view.layer?.borderWidth = 1
-        view.layer?.borderColor = NSColor.white.withAlphaComponent(0.25).cgColor
-        view.setAccessibilityLabel("Скрин поверх всех окон")
-        panel.contentView = view
+        let document = SheetDocumentView(frame: NSRect(origin: .zero, size: size))
+        for (image, url) in zip(images, files) {
+            let view = FloatingShotView(frame: .zero)
+            view.image = image
+            view.fileURL = url
+            view.imageScaling = .scaleProportionallyUpOrDown
+            view.picking = pickColor
+            view.setAccessibilityLabel("Скрин поверх всех окон")
+            document.addSubview(view)
+        }
+
+        let scroll = SheetScrollView(frame: NSRect(origin: .zero, size: size))
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = !single
+        scroll.autohidesScrollers = true
+        scroll.scrollerStyle = .overlay
+        scroll.allowsMagnification = true
+        scroll.minMagnification = 1
+        scroll.maxMagnification = 4
+        scroll.documentView = document
+        scroll.autoresizingMask = [.width, .height]
+        scroll.wantsLayer = true
+        scroll.layer?.cornerRadius = 10
+        scroll.layer?.masksToBounds = true
+        scroll.layer?.borderWidth = 1
+        scroll.layer?.borderColor = NSColor.white.withAlphaComponent(0.25).cgColor
+        scroll.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+        document.relayout(width: scroll.contentSize.width)
+        panel.contentView = scroll
+
         panel.onClose = { [weak self, weak panel] in
             guard let self, let panel else { return }
             self.panels.removeAll { $0 === panel }
         }
-
         panels.append(panel)
         panel.alphaValue = 0
         panel.orderFrontRegardless()
@@ -63,6 +101,38 @@ final class FloatingShotController {
             context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.18
             panel.animator().alphaValue = 1
         }
+    }
+
+    static let maxImages = 12
+}
+
+/// Скрины шпаргалки сверху вниз, во всю ширину окна.
+final class SheetDocumentView: NSView {
+    static let gap: CGFloat = 6
+    override var isFlipped: Bool { true }
+
+    func relayout(width: CGFloat) {
+        var y: CGFloat = 0
+        for case let view as NSImageView in subviews {
+            let size = view.image?.size ?? .zero
+            let height = size.width > 0 ? (width * size.height / size.width).rounded() : 0
+            view.frame = NSRect(x: 0, y: y, width: width, height: height)
+            y += height + Self.gap
+        }
+        setFrameSize(NSSize(width: width, height: max(0, y - Self.gap)))
+    }
+}
+
+/// При изменении размера окна скрины подстраиваются под новую ширину.
+final class SheetScrollView: NSScrollView {
+    private var laidOutWidth: CGFloat = 0
+
+    override func tile() {
+        super.tile()
+        let width = contentSize.width
+        guard abs(width - laidOutWidth) > 0.5, let document = documentView as? SheetDocumentView else { return }
+        laidOutWidth = width
+        document.relayout(width: width)
     }
 }
 
