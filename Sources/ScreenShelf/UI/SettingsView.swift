@@ -76,6 +76,13 @@ struct SettingsView: View {
                     get: { !state.pausePopup },
                     set: { state.pausePopup = !$0 }
                 ))
+                Toggle("Сразу копировать новый скрин в буфер", isOn: $state.autoCopyNew)
+                VStack(alignment: .leading, spacing: 2) {
+                    Toggle("Прятать полочку на скриншотах и записи экрана", isOn: $state.hideFromCapture)
+                    Text("Полочка не попадёт в кадр. Экспериментально: часть программ записи может её всё равно видеть.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 Toggle("Запускать при входе в систему", isOn: Binding(
                     get: { state.launchAtLogin },
                     set: { state.setLaunchAtLogin($0) }

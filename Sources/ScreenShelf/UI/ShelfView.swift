@@ -47,6 +47,11 @@ struct ShelfView: View {
                     .frame(height: listHeight)
                 }
 
+                if let toast = state.shelf.toast {
+                    ToastRow(toast: toast) { state.shelf.runToastAction() }
+                        .transition(.opacity)
+                }
+
                 footer
             }
             .padding(10)
@@ -57,6 +62,7 @@ struct ShelfView: View {
             }
         }
         .animation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(duration: 0.35), value: items.map(\.id))
+        .animation(.easeInOut(duration: 0.2), value: state.shelf.toast?.id)
         .onHover { state.shelf.hovering = $0 }
     }
 
@@ -78,6 +84,14 @@ struct ShelfView: View {
                 Text("Выбрано: \(selected.count)")
                     .foregroundStyle(.primary)
                 Spacer()
+                if selected.filter({ !$0.isVideo }).count >= 2 {
+                    Button {
+                        state.stitch(selected)
+                    } label: {
+                        Image(systemName: "rectangle.stack")
+                    }
+                    .help("Склеить в одну длинную картинку (сверху — самый ранний)")
+                }
                 Button {
                     state.share(selected)
                 } label: {
@@ -163,5 +177,37 @@ private struct ShelfGlass: View {
             )
         )
         .animation(.easeInOut(duration: 0.25), value: transparency)
+    }
+}
+
+
+/// Плашка над нижней строкой: что произошло и, если можно, кнопка («Вернуть»).
+private struct ToastRow: View {
+    let toast: ShelfToast
+    let action: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: toast.symbol)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.secondary)
+            Text(toast.text)
+                .font(.system(size: 11, weight: .medium))
+                .lineLimit(2)
+                .truncationMode(.middle)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if let title = toast.actionTitle {
+                Button(title, action: action)
+                    .buttonStyle(.plain)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color.accentColor)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color.primary.opacity(0.07))
+        )
     }
 }

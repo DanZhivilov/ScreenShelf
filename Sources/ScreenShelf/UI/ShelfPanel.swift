@@ -31,6 +31,15 @@ final class ShelfPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
+/// Короткая плашка внизу полочки: «Текст скопирован», «Удалено — Вернуть».
+struct ShelfToast: Identifiable {
+    let id = UUID()
+    let text: String
+    let symbol: String
+    let actionTitle: String?
+    let action: (@MainActor () -> Void)?
+}
+
 @MainActor
 @Observable
 final class ShelfController {
@@ -63,6 +72,39 @@ final class ShelfController {
     }
     var draft = ""
     var thumbnails: [UUID: NSImage] = [:]
+    /// Пока видна плашка — полочка не прячется (чтобы успеть нажать «Вернуть»).
+    var toast: ShelfToast? {
+        didSet { toast == nil ? scheduleHide() : cancelHide() }
+    }
+    @ObservationIgnored private var toastTask: Task<Void, Never>?
+
+    func showToast(_ text: String, symbol: String = "checkmark.circle.fill",
+                   actionTitle: String? = nil, action: (@MainActor () -> Void)? = nil) {
+        let next = ShelfToast(text: text, symbol: symbol, actionTitle: actionTitle, action: action)
+        toast = next
+        if panel == nil { show() }
+        toastTask?.cancel()
+        toastTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            guard !Task.isCancelled, let self, self.toast?.id == next.id else { return }
+            self.toast = nil
+            self.relayout()
+        }
+        relayoutSoon()
+    }
+
+    func runToastAction() {
+        let action = toast?.action
+        toastTask?.cancel()
+        toast = nil
+        action?()
+        relayoutSoon()
+    }
+
+    /// Не попадать в скриншоты и запись экрана (если включено в настройках).
+    func applySharing() {
+        panel?.sharingType = AppState.shared.hideFromCapture ? .none : .readOnly
+    }
 
     @ObservationIgnored private var panel: ShelfPanel?
     @ObservationIgnored private var hostingView: NSView?
@@ -117,6 +159,7 @@ final class ShelfController {
         container.addSubview(corner)
 
         let newPanel = ShelfPanel.make()
+        newPanel.sharingType = AppState.shared.hideFromCapture ? .none : .readOnly
         newPanel.contentView = container
         hostingView = hosting
         let frame = targetFrame(size: size, screen: Self.cursorScreen())
@@ -145,6 +188,8 @@ final class ShelfController {
         cancelHide()
         renamingID = nil
         hoveringID = nil
+        toastTask?.cancel()
+        toast = nil
         selection = []
         thumbnails = [:]
         NSAnimationContext.runAnimationGroup({ context in
@@ -226,7 +271,7 @@ final class ShelfController {
 
     private func scheduleHide() {
         cancelHide()
-        guard panel != nil, !pinned, !hovering, !holdOpen, renamingID == nil, selection.isEmpty,
+        guard panel != nil, !pinned, !hovering, !holdOpen, renamingID == nil, selection.isEmpty, toast == nil,
               AppState.shared.pending.isEmpty else { return }
         let seconds = AppState.shared.autoHideSeconds
         hideTask = Task { [weak self] in

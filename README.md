@@ -10,6 +10,8 @@
 - **Private by design.** Card numbers, phones, emails, amounts and tokens never end up in a file name. Text is recognized on-device and screenshots never leave your Mac. The only network call is a daily update check (can be turned off).
 - **The shelf.** Right after a screenshot, a Liquid Glass shelf pops up in the corner: drag the shot into Telegram, copy, rename or trash it.
 - **Multi-select.** Select several shots and drag or send them together.
+- **Pin, undo, stitch.** Pin important shots to the top (they never get pushed out), undo a delete in one click, stitch several shots into one long image.
+- **Text and links.** Copy all the text from a screenshot, or open a link or QR code from it after a confirmation. All on-device.
 - **Customizable.** Glass color (6 presets or any from the palette), opacity, auto-hide from 1 to 60 seconds, with live preview while settings are open.
 - **Resizable.** Drag the top-left corner to make it wider and taller (up to 8 cards); double-click to reset.
 - **Lightweight.** No background polling, only file-system events. 0% CPU and zero wake-ups when idle; the app is 1.4 MB.
@@ -44,7 +46,10 @@ bash build.sh --run
 | Click the image | Select (multiple allowed) |
 | Double-click | Open |
 | Drag | Drag file(s) into any app |
-| Right-click | Show in Finder, restore original name |
+| Right-click | Show in Finder, pin to top, copy text, open a link or QR code, restore original name |
+| Text button on hover | Copy all text from the screenshot (recognized on-device) |
+| Select 2+ shots → stack button | Stitch them into one long image |
+| Trash → "Вернуть" | Undo the delete |
 | ⌥⇧S | Show / hide the shelf |
 | Top-left corner | Resize the shelf |
 

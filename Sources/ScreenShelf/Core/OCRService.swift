@@ -78,3 +78,59 @@ enum OCRService {
         }
     }
 }
+
+/// Весь текст со скрина и найденные ссылки (из текста и QR-кодов).
+struct ScreenText: Sendable {
+    var text: String
+    var links: [URL]
+}
+
+extension OCRService {
+    /// Полное распознавание по запросу человека («Скопировать текст», «Ссылка или QR»):
+    /// мелкий текст тоже, плюс QR-коды. Всё на Маке, без сети.
+    static func extract(url: URL) async -> ScreenText {
+        guard let image = Thumbnailer.cgImage(url: url, maxPixelSize: 3000) else {
+            return ScreenText(text: "", links: [])
+        }
+        let input = Unchecked(value: image)
+        return await Task.detached(priority: .userInitiated) { () -> ScreenText in
+            autoreleasepool { () -> ScreenText in
+                let textRequest = VNRecognizeTextRequest()
+                textRequest.recognitionLevel = .accurate
+                textRequest.recognitionLanguages = ["ru-RU", "en-US"]
+                textRequest.usesLanguageCorrection = true
+                let barcodeRequest = VNDetectBarcodesRequest()
+                let handler = VNImageRequestHandler(cgImage: input.value, options: [:])
+                do {
+                    try handler.perform([textRequest, barcodeRequest])
+                } catch {
+                    Log.ocr.error("Extract failed: \(error.localizedDescription, privacy: .public)")
+                    return ScreenText(text: "", links: [])
+                }
+                let lines = (textRequest.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+                let text = lines.joined(separator: "\n")
+
+                var links: [URL] = []
+                func add(_ url: URL?) {
+                    guard let url, let scheme = url.scheme?.lowercased(),
+                          scheme == "http" || scheme == "https",
+                          !links.contains(url) else { return }
+                    links.append(url)
+                }
+                // Сначала QR-коды — это точно ссылка, которую хотели показать.
+                for barcode in barcodeRequest.results ?? [] {
+                    if let payload = barcode.payloadStringValue {
+                        add(URL(string: payload.trimmingCharacters(in: .whitespacesAndNewlines)))
+                    }
+                }
+                if let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) {
+                    let range = NSRange(text.startIndex..., in: text)
+                    for match in detector.matches(in: text, options: [], range: range) {
+                        add(match.url)
+                    }
+                }
+                return ScreenText(text: text, links: links)
+            }
+        }.value
+    }
+}

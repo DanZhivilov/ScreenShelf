@@ -122,6 +122,17 @@ final class AppState {
             previewShelf()
         }
     }
+    /// Сразу класть новый скрин в буфер обмена.
+    var autoCopyNew: Bool = UserDefaults.standard.bool(forKey: "autoCopyNew") {
+        didSet { UserDefaults.standard.set(autoCopyNew, forKey: "autoCopyNew") }
+    }
+    /// Не показывать полочку на скриншотах и записи экрана.
+    var hideFromCapture: Bool = UserDefaults.standard.bool(forKey: "hideFromCapture") {
+        didSet {
+            UserDefaults.standard.set(hideFromCapture, forKey: "hideFromCapture")
+            shelf.applySharing()
+        }
+    }
     /// Последний выбранный фон для «красивого скрина».
     var beautyStyle: BeautyStyle = BeautyStyle(
         rawValue: UserDefaults.standard.string(forKey: "beautyStyle") ?? ""
@@ -132,7 +143,12 @@ final class AppState {
     var pending: [HistoryItem] = []
 
     static let shelfLimit = 20
-    var shelfItems: [HistoryItem] { Array((pending + history).prefix(Self.shelfLimit)) }
+    /// Сверху — то, что ещё обрабатывается, потом закреплённые, потом остальные по времени.
+    var shelfItems: [HistoryItem] {
+        let pinnedItems = history.filter(\.isPinned)
+        let others = history.filter { !$0.isPinned }
+        return Array((pending + pinnedItems + others).prefix(Self.shelfLimit))
+    }
 
     func isPending(_ item: HistoryItem) -> Bool {
         pending.contains { $0.id == item.id }
@@ -436,10 +452,11 @@ final class AppState {
         DebugLog.write("done: \(item.displayName), failed: \(item.failed) \(item.errorText ?? "")")
         hasNewScreens = true
         history.insert(item, at: 0)
-        if history.count > HistoryStore.limit {
-            history.removeLast(history.count - HistoryStore.limit)
-        }
+        history = HistoryStore.trimmed(history)
         store.save(history)
+        if autoCopyNew, !item.failed, !item.isVideo {
+            copy(item)
+        }
         if !pausePopup {
             shelf.show()
             DebugLog.write("shelf shown")
@@ -529,9 +546,7 @@ final class AppState {
                 duration: nil
             )
             history.insert(made, at: 0)
-            if history.count > HistoryStore.limit {
-                history.removeLast(history.count - HistoryStore.limit)
-            }
+            history = HistoryStore.trimmed(history)
             store.save(history)
             copy(made)
             shelf.show()
@@ -662,14 +677,164 @@ final class AppState {
             return
         }
         do {
-            try FileManager.default.trashItem(at: item.currentURL, resultingItemURL: nil)
+            var resulting: NSURL?
+            try FileManager.default.trashItem(at: item.currentURL, resultingItemURL: &resulting)
             history.removeAll { $0.id == item.id }
             shelf.selection.remove(item.id)
             store.save(history)
             shelf.relayoutSoon()
+            if let trashed = resulting {
+                lastTrashed = (item, trashed as URL)
+                shelf.showToast("В корзине: \(item.displayName)", symbol: "trash",
+                                actionTitle: "Вернуть") { AppState.shared.undoTrash() }
+            }
         } catch {
             Log.files.error("Trash failed: \(error.localizedDescription, privacy: .public)")
         }
+    }
+
+    // MARK: Новое в 1.8
+
+    @ObservationIgnored private var lastTrashed: (item: HistoryItem, trashURL: URL)?
+
+    /// «Вернуть» после удаления: файл из корзины обратно на место и на полочку.
+    func undoTrash() {
+        guard let last = lastTrashed else { return }
+        lastTrashed = nil
+        let original = last.item.currentURL
+        let destination = FileOrganizer.uniqueURL(
+            in: original.deletingLastPathComponent(),
+            base: original.deletingPathExtension().lastPathComponent,
+            ext: original.pathExtension
+        )
+        do {
+            try FileManager.default.moveItem(at: last.trashURL, to: destination)
+            var restored = last.item
+            restored.currentURL = destination
+            let index = history.firstIndex { $0.date < restored.date } ?? history.count
+            history.insert(restored, at: index)
+            store.save(history)
+            shelf.show()
+            shelf.relayoutSoon()
+        } catch {
+            Log.files.error("Undo trash failed: \(error.localizedDescription, privacy: .public)")
+            shelf.showToast("Не получилось вернуть — файл остался в Корзине", symbol: "exclamationmark.triangle")
+        }
+    }
+
+    /// Закрепить наверху / открепить. Закреплённые не вытесняются новыми скринами.
+    func togglePin(_ item: HistoryItem) {
+        guard let index = history.firstIndex(where: { $0.id == item.id }) else { return }
+        history[index].pinned = history[index].isPinned ? nil : true
+        store.save(history)
+        shelf.relayoutSoon()
+    }
+
+    /// Распознаёт весь текст на скрине и кладёт его в буфер.
+    func copyText(_ item: HistoryItem) {
+        guard !item.isVideo, !item.failed else { return }
+        shelf.showToast("Распознаю текст…", symbol: "text.viewfinder")
+        let url = item.currentURL
+        Task {
+            let result = await OCRService.extract(url: url)
+            let text = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else {
+                shelf.showToast("Текста на скрине не нашлось", symbol: "exclamationmark.circle")
+                return
+            }
+            let pasteboard = NSPasteboard.general
+            pasteboard.clearContents()
+            pasteboard.setString(text, forType: .string)
+            let words = text.split(whereSeparator: { $0.isWhitespace }).count
+            shelf.showToast(
+                "Текст скопирован · \(words) \(Self.plural(words, "слово", "слова", "слов"))",
+                symbol: "doc.on.clipboard"
+            )
+        }
+    }
+
+    /// Ищет ссылки в тексте и QR-коды. Ничего не открывает без подтверждения.
+    func findLinks(_ item: HistoryItem) {
+        guard !item.isVideo, !item.failed else { return }
+        shelf.showToast("Ищу ссылки и QR-коды…", symbol: "qrcode.viewfinder")
+        let url = item.currentURL
+        Task {
+            let result = await OCRService.extract(url: url)
+            guard !result.links.isEmpty else {
+                shelf.showToast("Ссылок и QR-кодов не нашлось", symbol: "exclamationmark.circle")
+                return
+            }
+            shelf.toast = nil
+            confirmOpen(result.links)
+        }
+    }
+
+    private func confirmOpen(_ links: [URL]) {
+        guard let firstLink = links.first else { return }
+        let wasHeld = shelf.holdOpen
+        shelf.holdOpen = true
+        defer { shelf.holdOpen = wasHeld }
+        NSApp.activate()
+        let alert = NSAlert()
+        alert.messageText = links.count == 1 ? "Открыть ссылку?" : "Нашёл ссылок: \(links.count)"
+        alert.informativeText = links.prefix(6).map(\.absoluteString).joined(separator: "\n")
+        alert.addButton(withTitle: links.count == 1 ? "Открыть" : "Открыть первую")
+        alert.addButton(withTitle: links.count == 1 ? "Скопировать" : "Скопировать все")
+        alert.addButton(withTitle: "Отмена")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            NSWorkspace.shared.open(firstLink)
+        case .alertSecondButtonReturn:
+            let pasteboard = NSPasteboard.general
+            pasteboard.clearContents()
+            pasteboard.setString(links.map(\.absoluteString).joined(separator: "\n"), forType: .string)
+            shelf.showToast("Скопировано", symbol: "doc.on.clipboard")
+        default:
+            break
+        }
+    }
+
+    /// Склеивает выбранные скрины (от старых к новым) в одну длинную картинку.
+    func stitch(_ items: [HistoryItem]) {
+        let images = items.filter { !$0.isVideo && !$0.failed }.sorted { $0.date < $1.date }
+        guard images.count >= 2, let first = images.first else { return }
+        let urls = images.map(\.currentURL)
+        let count = min(images.count, Stitcher.maxCount)
+        shelf.showToast("Склеиваю \(count) \(Self.plural(count, "скрин", "скрина", "скринов"))…",
+                        symbol: "rectangle.stack")
+        Task {
+            let made = await Task.detached(priority: .userInitiated) {
+                try? Stitcher.stitch(urls)
+            }.value
+            guard let url = made else {
+                shelf.showToast("Не получилось склеить", symbol: "exclamationmark.triangle")
+                return
+            }
+            let item = HistoryItem(
+                originalName: url.lastPathComponent,
+                currentURL: url,
+                category: first.category,
+                app: first.app,
+                date: Date(),
+                isVideo: false,
+                duration: nil
+            )
+            history.insert(item, at: 0)
+            history = HistoryStore.trimmed(history)
+            store.save(history)
+            shelf.selection = []
+            copy(item)
+            shelf.showToast("Склеено и скопировано в буфер", symbol: "checkmark.circle.fill")
+            shelf.relayoutSoon()
+        }
+    }
+
+    /// 1 скрин, 2 скрина, 5 скринов.
+    static func plural(_ n: Int, _ one: String, _ few: String, _ many: String) -> String {
+        let mod10 = n % 10, mod100 = n % 100
+        if mod10 == 1 && mod100 != 11 { return one }
+        if (2...4).contains(mod10) && !(12...14).contains(mod100) { return few }
+        return many
     }
 
     private func perform(_ item: HistoryItem, _ operation: () throws -> URL) {

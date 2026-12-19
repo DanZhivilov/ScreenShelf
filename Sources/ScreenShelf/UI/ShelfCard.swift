@@ -69,6 +69,12 @@ struct ShelfCard: View {
                     } else if !processing && state.showCategoryBadge {
                         CategoryBadge(category: item.category)
                     }
+                    if item.isPinned {
+                        Image(systemName: "pin.fill")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(.orange)
+                            .help("Закреплён наверху")
+                    }
                     Text(RelativeTime.string(for: item.date))
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
@@ -117,7 +123,11 @@ struct ShelfCard: View {
                 Button("Открыть") { state.open(item) }
                 Button("Переименовать") { shelf.renamingID = item.id }
                 Button("Показать в Finder") { state.reveal(item) }
+                Button(item.isPinned ? "Открепить" : "Закрепить наверху") { state.togglePin(item) }
                 if !item.isVideo {
+                    Button("Скопировать текст") { state.copyText(item) }
+                    Button("Открыть ссылку или QR-код…") { state.findLinks(item) }
+                    Divider()
                     Button("Редактировать…") { state.openEditor(item) }
                     if state.hasEditBackup(item) {
                         Button("Вернуть как было до правок") { state.restoreEdit(item) }
@@ -189,6 +199,11 @@ struct ShelfCard: View {
             if !item.isVideo {
                 iconButton("pencil", help: "Редактировать: скрыть, стрелка, рамка", tint: .secondary) {
                     state.openEditor(item)
+                }
+            }
+            if !item.isVideo {
+                iconButton("text.viewfinder", help: "Скопировать текст со скрина", tint: .secondary) {
+                    state.copyText(item)
                 }
             }
             iconButton("doc.on.doc", help: "Копировать", tint: .secondary) { state.copy(item) }

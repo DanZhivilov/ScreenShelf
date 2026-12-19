@@ -17,10 +17,20 @@ struct HistoryStore {
         return (try? decoder.decode([HistoryItem].self, from: data)) ?? []
     }
 
+    /// Последние `limit` обычных скринов + все закреплённые (их лимит не вытесняет).
+    static func trimmed(_ items: [HistoryItem]) -> [HistoryItem] {
+        var unpinned = 0
+        return items.filter { item in
+            if item.isPinned { return true }
+            unpinned += 1
+            return unpinned <= limit
+        }
+    }
+
     func save(_ items: [HistoryItem]) {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        guard let data = try? encoder.encode(Array(items.prefix(Self.limit))) else { return }
+        guard let data = try? encoder.encode(Self.trimmed(items)) else { return }
         try? data.write(to: fileURL, options: .atomic)
     }
 }

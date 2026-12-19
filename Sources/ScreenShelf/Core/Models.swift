@@ -39,6 +39,10 @@ struct HistoryItem: Codable, Identifiable, Equatable, Sendable {
     var duration: Double?
     var failed: Bool = false
     var errorText: String?
+    /// Закреплён наверху полочки и не вытесняется новыми скринами (nil — у старых записей).
+    var pinned: Bool?
+
+    var isPinned: Bool { pinned == true }
 
     var displayName: String { currentURL.lastPathComponent }
     var baseName: String { currentURL.deletingPathExtension().lastPathComponent }
