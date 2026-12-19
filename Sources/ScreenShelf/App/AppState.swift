@@ -133,6 +133,14 @@ final class AppState {
             startArchiveChecks()
         }
     }
+    /// Глобальный ⌥⇧C — скопировать последний скрин, не открывая полочку.
+    var copyLastHotKeyOn: Bool = UserDefaults.standard.bool(forKey: "copyLastHotKey") {
+        didSet {
+            UserDefaults.standard.set(copyLastHotKeyOn, forKey: "copyLastHotKey")
+            registerCopyHotKey()
+        }
+    }
+    var copyHotKeyError: String?
     /// Сразу класть новый скрин в буфер обмена.
     var autoCopyNew: Bool = UserDefaults.standard.bool(forKey: "autoCopyNew") {
         didSet { UserDefaults.standard.set(autoCopyNew, forKey: "autoCopyNew") }
@@ -178,6 +186,7 @@ final class AppState {
     @ObservationIgnored private var watcher: InboxWatcher?
     @ObservationIgnored private var queue: ProcessingQueue?
     @ObservationIgnored private var hotKey: HotKey?
+    @ObservationIgnored private var copyHotKey: HotKey?
     @ObservationIgnored private let store = HistoryStore()
 
     private init() {
@@ -1124,5 +1133,59 @@ final class AppState {
             self?.shelf.toggle()
         }
         hotKeyError = hotKey == nil ? "Это сочетание уже занято другим приложением" : nil
+        registerCopyHotKey()
+    }
+
+    func registerCopyHotKey() {
+        copyHotKey = nil
+        copyHotKeyError = nil
+        guard copyLastHotKeyOn else { return }
+        copyHotKey = HotKey(
+            id: 2,
+            keyCode: HotKeyCombo.cKey,
+            modifiers: HotKeyCombo.optionShift
+        ) { [weak self] in
+            self?.copyLastScreen()
+        }
+        if copyHotKey == nil {
+            copyHotKeyError = "⌥⇧C уже занято другим приложением"
+        }
+    }
+
+    /// Последний готовый скрин (не видео) — в буфер, с короткой плашкой, если полочка открыта.
+    func copyLastScreen() {
+        guard let last = history.first(where: { !$0.failed && !$0.isVideo }) else {
+            NSSound.beep()
+            return
+        }
+        copy(last)
+        if shelf.isVisible {
+            shelf.showToast("Скопирован: \(last.displayName)", symbol: "doc.on.clipboard")
+        }
+    }
+
+    /// Собирает выбранные скрины (от старых к новым) в один PDF рядом с первым.
+    func exportPDF(_ items: [HistoryItem]) {
+        let images = items.filter { !$0.isVideo && !$0.failed }.sorted { $0.date < $1.date }
+        guard !images.isEmpty else { return }
+        let urls = images.map(\.currentURL)
+        shelf.showToast("Собираю PDF…", symbol: "doc.richtext")
+        Task {
+            let made = await Task.detached(priority: .userInitiated) {
+                try? PDFExporter.export(urls)
+            }.value
+            guard let url = made else {
+                shelf.showToast("Не получилось собрать PDF", symbol: "exclamationmark.triangle")
+                return
+            }
+            shelf.selection = []
+            let pasteboard = NSPasteboard.general
+            pasteboard.clearContents()
+            pasteboard.writeObjects([url as NSURL])
+            shelf.showToast("PDF готов и скопирован: \(url.lastPathComponent)", symbol: "doc.richtext",
+                            actionTitle: "Показать") {
+                NSWorkspace.shared.activateFileViewerSelecting([url])
+            }
+        }
     }
 }

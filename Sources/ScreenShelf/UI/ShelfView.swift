@@ -99,13 +99,19 @@ struct ShelfView: View {
                 Text("Выбрано: \(selected.count)")
                     .foregroundStyle(.primary)
                 Spacer()
-                if selected.filter({ !$0.isVideo }).count >= 2 {
-                    Button {
-                        state.stitch(selected)
+                if !selected.filter({ !$0.isVideo }).isEmpty {
+                    Menu {
+                        if selected.filter({ !$0.isVideo }).count >= 2 {
+                            Button("Склеить в длинную картинку") { state.stitch(selected) }
+                        }
+                        Button("Собрать в PDF") { state.exportPDF(selected) }
                     } label: {
-                        Image(systemName: "rectangle.stack")
+                        Image(systemName: "ellipsis.circle")
                     }
-                    .help("Склеить в одну длинную картинку (сверху — самый ранний)")
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help("Склеить или собрать в PDF")
                 }
                 Button {
                     state.share(selected)

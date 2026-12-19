@@ -11,6 +11,7 @@
 - **The shelf.** Right after a screenshot, a Liquid Glass shelf pops up in the corner: drag the shot into Telegram, copy, rename or trash it.
 - **Multi-select.** Select several shots and drag or send them together.
 - **Pin, undo, stitch.** Pin important shots to the top (they never get pushed out), undo a delete in one click, stitch several shots into one long image.
+- **Search and archive.** Find any shot by the text in it (personal data is never stored). Optionally move old unpinned shots into an archive folder — nothing is ever deleted.
 - **Text and links.** Copy all the text from a screenshot, or open a link or QR code from it after a confirmation. All on-device.
 - **Customizable.** Glass color (6 presets or any from the palette), opacity, auto-hide from 1 to 60 seconds, with live preview while settings are open.
 - **Resizable.** Drag the top-left corner to make it wider and taller (up to 8 cards); double-click to reset.
@@ -50,6 +51,7 @@ bash build.sh --run
 | Text button on hover | Copy all text from the screenshot (recognized on-device) |
 | Select 2+ shots → stack button | Stitch them into one long image |
 | Trash → "Вернуть" | Undo the delete |
+| Magnifier in the header | Search all history by name, app or text on the screenshot |
 | ⌥⇧S | Show / hide the shelf |
 | Top-left corner | Resize the shelf |
 

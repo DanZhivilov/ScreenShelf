@@ -110,6 +110,10 @@ struct SettingsView: View {
                 if let error = state.hotKeyError {
                     Text(error).font(.caption).foregroundStyle(.red)
                 }
+                Toggle("⌥⇧C — скопировать последний скрин", isOn: $state.copyLastHotKeyOn)
+                if let error = state.copyHotKeyError {
+                    Text(error).font(.caption).foregroundStyle(.red)
+                }
             }
 
             Section("Статистика") {

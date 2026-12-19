@@ -22,6 +22,8 @@ struct MenuContent: View {
         Divider()
 
         Button("Показать полочку  \(state.hotKeyPreset.title)") { state.shelf.toggle() }
+        Button("Скопировать последний скрин") { state.copyLastScreen() }
+            .disabled(state.history.isEmpty)
         Button("Открыть папку скринов") { state.openRoot() }
         if state.archiveAfterDays > 0 {
             Button("Открыть архив") { state.openArchive() }
