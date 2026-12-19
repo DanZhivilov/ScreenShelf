@@ -49,13 +49,23 @@ enum Processor {
                 app: app?.short,
                 date: date,
                 isVideo: isVideo,
-                duration: duration
+                duration: duration,
+                searchText: searchable(text)
             )
         } catch {
             DebugLog.write("rename error: \(error)")
             return failed(source, originalName: originalName, date: date, isVideo: isVideo,
                           reason: error.localizedDescription)
         }
+    }
+
+    /// Текст для поиска: без личных данных, в одну строку и не длиннее 1500 символов.
+    static func searchable(_ text: String) -> String? {
+        let clean = Patterns.scrubbed(text)
+            .split(whereSeparator: { $0.isWhitespace })
+            .joined(separator: " ")
+        guard !clean.isEmpty else { return nil }
+        return String(clean.prefix(1500))
     }
 
     /// При ошибке файл остаётся как есть, с исходным именем.

@@ -122,6 +122,17 @@ final class AppState {
             previewShelf()
         }
     }
+    /// Сколько скринов ScreenShelf уже назвал и разложил (для статистики).
+    var namedCount: Int = UserDefaults.standard.integer(forKey: "namedCount") {
+        didSet { UserDefaults.standard.set(namedCount, forKey: "namedCount") }
+    }
+    /// Через сколько дней убирать незакреплённые скрины в архив (0 — никогда).
+    var archiveAfterDays: Int = UserDefaults.standard.integer(forKey: "archiveAfterDays") {
+        didSet {
+            UserDefaults.standard.set(archiveAfterDays, forKey: "archiveAfterDays")
+            startArchiveChecks()
+        }
+    }
     /// Сразу класть новый скрин в буфер обмена.
     var autoCopyNew: Bool = UserDefaults.standard.bool(forKey: "autoCopyNew") {
         didSet { UserDefaults.standard.set(autoCopyNew, forKey: "autoCopyNew") }
@@ -409,6 +420,7 @@ final class AppState {
         watcher = newWatcher
         let started = newWatcher.start()
         DebugLog.write("watcher started: \(started)")
+        startArchiveChecks()
         if started {
             problem = nil
             Log.watcher.info("Watching \(self.watchedFolder.path, privacy: .public)")
@@ -454,6 +466,9 @@ final class AppState {
         history.insert(item, at: 0)
         history = HistoryStore.trimmed(history)
         store.save(history)
+        if !item.failed {
+            namedCount += 1
+        }
         if autoCopyNew, !item.failed, !item.isVideo {
             copy(item)
         }
@@ -466,9 +481,21 @@ final class AppState {
 
     // MARK: Действия
 
+    /// Что сейчас видно на полочке: обычный список или результаты поиска по всей истории.
+    var visibleShelfItems: [HistoryItem] {
+        let query = shelf.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard shelf.searching, !query.isEmpty else { return shelfItems }
+        let pinnedFirst = history.filter(\.isPinned) + history.filter { !$0.isPinned }
+        return pinnedFirst.filter { item in
+            item.displayName.localizedStandardContains(query)
+                || (item.app?.localizedStandardContains(query) ?? false)
+                || (item.searchText?.localizedStandardContains(query) ?? false)
+        }
+    }
+
     /// Готовые (не в обработке и без ошибки) скрины на полочке.
     var readyShelfItems: [HistoryItem] {
-        shelfItems.filter { !$0.failed && !isPending($0) }
+        visibleShelfItems.filter { !$0.failed && !isPending($0) }
     }
 
     var selectedItems: [HistoryItem] {
@@ -692,6 +719,70 @@ final class AppState {
             Log.files.error("Trash failed: \(error.localizedDescription, privacy: .public)")
         }
     }
+
+    // MARK: Архив (1.9)
+
+    @ObservationIgnored private var archiveScheduler: NSBackgroundActivityScheduler?
+
+    /// Папка архива — рядом со скринами, внутри той же папки.
+    var archiveFolder: URL {
+        watchedFolder.appendingPathComponent("Архив ScreenShelf", isDirectory: true)
+    }
+
+    /// Проверка при запуске и потом несколько раз в день через системный планировщик (без таймеров).
+    func startArchiveChecks() {
+        archiveScheduler?.invalidate()
+        archiveScheduler = nil
+        guard archiveAfterDays > 0 else { return }
+        archiveOldScreens()
+        let scheduler = NSBackgroundActivityScheduler(identifier: "com.daniil.screenshelf.archive")
+        scheduler.repeats = true
+        scheduler.interval = 6 * 60 * 60
+        scheduler.tolerance = 60 * 60
+        scheduler.qualityOfService = .utility
+        scheduler.schedule { completion in
+            Task { @MainActor in
+                AppState.shared.archiveOldScreens()
+                completion(.finished)
+            }
+        }
+        archiveScheduler = scheduler
+    }
+
+    /// Переносит в архив незакреплённые скрины старше срока. Ничего не удаляет.
+    /// Трогает только файлы, которые лежат прямо в папке скриншотов (не те, что ты сам переложил).
+    func archiveOldScreens() {
+        guard archiveAfterDays > 0 else { return }
+        let cutoff = Date().addingTimeInterval(-Double(archiveAfterDays) * 24 * 60 * 60)
+        let root = watchedFolder.standardizedFileURL.path
+        let fm = FileManager.default
+        var moved = 0
+        for index in history.indices {
+            let item = history[index]
+            guard !item.isPinned, !item.failed, item.date < cutoff,
+                  item.currentURL.deletingLastPathComponent().standardizedFileURL.path == root,
+                  fm.fileExists(atPath: item.currentURL.path)
+            else { continue }
+            do {
+                let url = try FileOrganizer.move(item.currentURL, toDir: archiveFolder, base: item.baseName)
+                history[index].currentURL = url
+                moved += 1
+            } catch {
+                Log.files.error("Archive failed: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+        guard moved > 0 else { return }
+        store.save(history)
+        DebugLog.write("archived \(moved) old screens")
+    }
+
+    func openArchive() {
+        try? FileManager.default.createDirectory(at: archiveFolder, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(archiveFolder)
+    }
+
+    /// ≈ 10 секунд на ручное переименование одного скрина.
+    var savedMinutes: Int { namedCount * 10 / 60 }
 
     // MARK: Новое в 1.8
 

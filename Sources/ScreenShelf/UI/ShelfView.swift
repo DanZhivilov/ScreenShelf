@@ -4,8 +4,13 @@ import SwiftUI
 struct ShelfView: View {
     @Environment(AppState.self) private var state
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @FocusState private var searchFocused: Bool
 
-    private var items: [HistoryItem] { state.shelfItems }
+    private var items: [HistoryItem] { state.visibleShelfItems }
+
+    private var queryBinding: Binding<String> {
+        Binding(get: { state.shelf.query }, set: { state.shelf.query = $0 })
+    }
 
     static let cardHeight: CGFloat = 56
     static let cardSpacing: CGFloat = 4
@@ -26,7 +31,7 @@ struct ShelfView: View {
                 header
 
                 if items.isEmpty {
-                    Text("Скринов пока нет")
+                    Text(state.shelf.searching && !state.shelf.query.isEmpty ? "Ничего не нашлось" : "Скринов пока нет")
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, minHeight: 56)
@@ -64,6 +69,16 @@ struct ShelfView: View {
         .animation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(duration: 0.35), value: items.map(\.id))
         .animation(.easeInOut(duration: 0.2), value: state.shelf.toast?.id)
         .onHover { state.shelf.hovering = $0 }
+        .onChange(of: state.shelf.searching) { _, isSearching in
+            if isSearching {
+                state.shelf.makeKey()
+                searchFocused = true
+            }
+            state.shelf.relayoutSoon()
+        }
+        .onChange(of: state.shelf.query) { _, _ in
+            state.shelf.relayoutSoon()
+        }
     }
 
     @ViewBuilder
@@ -119,11 +134,30 @@ struct ShelfView: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            Text("ScreenShelf")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .padding(.leading, 18) // место под ручку изменения размера
-            Spacer()
+            if state.shelf.searching {
+                TextField("Имя, приложение или текст", text: queryBinding)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12))
+                    .focused($searchFocused)
+                    .onExitCommand { state.shelf.endSearch() }
+                    .padding(.leading, 18) // место под ручку изменения размера
+            } else {
+                Text("ScreenShelf")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 18) // место под ручку изменения размера
+                Spacer()
+            }
+            Button {
+                if state.shelf.searching {
+                    state.shelf.endSearch()
+                } else {
+                    state.shelf.beginSearch()
+                }
+            } label: {
+                Image(systemName: state.shelf.searching ? "xmark.circle.fill" : "magnifyingglass")
+            }
+            .help(state.shelf.searching ? "Закрыть поиск" : "Поиск по имени и тексту на скринах")
             Button {
                 state.shelf.pinned.toggle()
             } label: {

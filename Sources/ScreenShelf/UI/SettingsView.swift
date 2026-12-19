@@ -77,6 +77,18 @@ struct SettingsView: View {
                     set: { state.pausePopup = !$0 }
                 ))
                 Toggle("Сразу копировать новый скрин в буфер", isOn: $state.autoCopyNew)
+                Picker("Убирать старые скрины в архив", selection: $state.archiveAfterDays) {
+                    Text("Никогда").tag(0)
+                    Text("Через 3 дня").tag(3)
+                    Text("Через неделю").tag(7)
+                    Text("Через 2 недели").tag(14)
+                    Text("Через месяц").tag(30)
+                }
+                if state.archiveAfterDays > 0 {
+                    Text("Незакреплённые скрины старше срока переезжают в папку «Архив ScreenShelf». Ничего не удаляется.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     Toggle("Прятать полочку на скриншотах и записи экрана", isOn: $state.hideFromCapture)
                     Text("Полочка не попадёт в кадр. Экспериментально: часть программ записи может её всё равно видеть.")
@@ -98,6 +110,11 @@ struct SettingsView: View {
                 if let error = state.hotKeyError {
                     Text(error).font(.caption).foregroundStyle(.red)
                 }
+            }
+
+            Section("Статистика") {
+                LabeledContent("Скринов разобрано", value: "\(state.namedCount)")
+                LabeledContent("Сэкономлено", value: "≈ \(state.savedMinutes) мин")
             }
 
             Section("Обновления") {

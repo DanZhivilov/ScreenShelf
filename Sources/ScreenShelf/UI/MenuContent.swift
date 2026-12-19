@@ -23,6 +23,9 @@ struct MenuContent: View {
 
         Button("Показать полочку  \(state.hotKeyPreset.title)") { state.shelf.toggle() }
         Button("Открыть папку скринов") { state.openRoot() }
+        if state.archiveAfterDays > 0 {
+            Button("Открыть архив") { state.openArchive() }
+        }
         Menu("Последние") {
             if state.history.isEmpty {
                 Text("Пока пусто")

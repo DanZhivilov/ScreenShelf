@@ -41,6 +41,8 @@ struct HistoryItem: Codable, Identifiable, Equatable, Sendable {
     var errorText: String?
     /// Закреплён наверху полочки и не вытесняется новыми скринами (nil — у старых записей).
     var pinned: Bool?
+    /// Распознанный текст для поиска — без номеров карт, телефонов, почт и токенов.
+    var searchText: String?
 
     var isPinned: Bool { pinned == true }
 

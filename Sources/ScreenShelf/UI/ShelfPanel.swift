@@ -72,6 +72,21 @@ final class ShelfController {
     }
     var draft = ""
     var thumbnails: [UUID: NSImage] = [:]
+    /// Поиск по всей истории: по имени, приложению и тексту на скрине.
+    var searching = false {
+        didSet { searching ? cancelHide() : scheduleHide() }
+    }
+    var query = ""
+
+    func beginSearch() {
+        searching = true
+    }
+
+    func endSearch() {
+        searching = false
+        query = ""
+        relayoutSoon()
+    }
     /// Пока видна плашка — полочка не прячется (чтобы успеть нажать «Вернуть»).
     var toast: ShelfToast? {
         didSet { toast == nil ? scheduleHide() : cancelHide() }
@@ -190,6 +205,8 @@ final class ShelfController {
         hoveringID = nil
         toastTask?.cancel()
         toast = nil
+        searching = false
+        query = ""
         selection = []
         thumbnails = [:]
         NSAnimationContext.runAnimationGroup({ context in
@@ -271,7 +288,7 @@ final class ShelfController {
 
     private func scheduleHide() {
         cancelHide()
-        guard panel != nil, !pinned, !hovering, !holdOpen, renamingID == nil, selection.isEmpty, toast == nil,
+        guard panel != nil, !pinned, !hovering, !holdOpen, renamingID == nil, selection.isEmpty, toast == nil, !searching,
               AppState.shared.pending.isEmpty else { return }
         let seconds = AppState.shared.autoHideSeconds
         hideTask = Task { [weak self] in
