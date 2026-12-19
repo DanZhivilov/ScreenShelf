@@ -69,6 +69,28 @@ struct ShelfView: View {
         .animation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(duration: 0.35), value: items.map(\.id))
         .animation(.easeInOut(duration: 0.2), value: state.shelf.toast?.id)
         .onHover { state.shelf.hovering = $0 }
+        .overlay {
+            if state.shelf.dropTargeted {
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .strokeBorder(Color.accentColor, lineWidth: 2)
+                    .allowsHitTesting(false)
+            }
+        }
+        // Брось картинку или видео на полочку — она останется под рукой.
+        .onDrop(of: [.fileURL], isTargeted: Binding(
+            get: { state.shelf.dropTargeted },
+            set: { state.shelf.dropTargeted = $0 }
+        )) { providers in
+            for provider in providers {
+                _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                    guard let url else { return }
+                    Task { @MainActor in
+                        AppState.shared.addDropped([url])
+                    }
+                }
+            }
+            return !providers.isEmpty
+        }
         .onChange(of: state.shelf.searching) { _, isSearching in
             if isSearching {
                 state.shelf.makeKey()

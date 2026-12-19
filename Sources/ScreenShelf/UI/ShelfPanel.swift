@@ -77,6 +77,8 @@ final class ShelfController {
         didSet { searching ? cancelHide() : scheduleHide() }
     }
     var query = ""
+    /// Над полочкой тащат файлы — подсвечиваем край.
+    var dropTargeted = false
 
     func beginSearch() {
         searching = true

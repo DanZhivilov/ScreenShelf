@@ -125,6 +125,7 @@ struct ShelfCard: View {
                 Button("Показать в Finder") { state.reveal(item) }
                 Button(item.isPinned ? "Открепить" : "Закрепить наверху") { state.togglePin(item) }
                 if !item.isVideo {
+                    Button("Поверх всех окон") { FloatingShotController.shared.show(item.currentURL) }
                     Button("Скрыть личное") { state.redactPrivate(item) }
                     Button("Скопировать текст") { state.copyText(item) }
                     Button("Перевести текст") { state.translateText(item) }

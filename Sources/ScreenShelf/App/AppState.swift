@@ -848,6 +848,42 @@ final class AppState {
         }
     }
 
+    /// Картинки и видео, брошенные на полочку из Finder или другого приложения.
+    /// Файлы не переименовываются и не переносятся — полочка просто держит их под рукой.
+    func addDropped(_ urls: [URL]) {
+        let known = Set(history.map { $0.currentURL.standardizedFileURL.path })
+        let fresh = urls.filter { url in
+            url.isFileURL
+                && InboxWatcher.supported.contains(url.pathExtension.lowercased())
+                && !known.contains(url.standardizedFileURL.path)
+        }
+        guard !fresh.isEmpty else {
+            if !urls.isEmpty {
+                shelf.showToast("Полочка берёт только картинки и видео", symbol: "exclamationmark.circle")
+            }
+            return
+        }
+        for url in fresh {
+            let ext = url.pathExtension.lowercased()
+            history.insert(HistoryItem(
+                originalName: url.lastPathComponent,
+                currentURL: url,
+                category: .other,
+                app: nil,
+                date: Date(),
+                isVideo: ext == "mov" || ext == "mp4",
+                duration: nil
+            ), at: 0)
+        }
+        history = HistoryStore.trimmed(history)
+        store.save(history)
+        shelf.showToast(
+            "На полочке: +\(fresh.count) \(Self.plural(fresh.count, "файл", "файла", "файлов"))",
+            symbol: "tray.and.arrow.down"
+        )
+        shelf.relayoutSoon()
+    }
+
     /// Закрепить наверху / открепить. Закреплённые не вытесняются новыми скринами.
     func togglePin(_ item: HistoryItem) {
         guard let index = history.firstIndex(where: { $0.id == item.id }) else { return }
