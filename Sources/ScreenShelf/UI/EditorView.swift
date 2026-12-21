@@ -6,6 +6,8 @@ struct EditorView: View {
     let model: EditorModel
     @Environment(AppState.self) private var state
     @FocusState private var textFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var glass
 
     var body: some View {
         VStack(spacing: 0) {
@@ -18,7 +20,7 @@ struct EditorView: View {
             }
             toolbar
         }
-        .frame(minWidth: 1060, minHeight: 560)
+        .frame(minWidth: 1120, minHeight: 560)
         .background(Color(nsColor: .underPageBackgroundColor))
         .onChange(of: model.isTyping) { _, typing in
             if typing {
@@ -241,87 +243,92 @@ struct EditorView: View {
     }
 
     private var toolbar: some View {
-        HStack(spacing: 12) {
-            HStack(spacing: 2) {
-                ForEach(EditorTool.allCases) { tool in
+        GlassEffectContainer(spacing: 10) {
+            HStack(spacing: 10) {
+                HStack(spacing: 2) {
+                    ForEach(EditorTool.allCases) { tool in
+                        EditorIconButton(
+                            symbol: tool.symbol,
+                            selected: model.tool == tool,
+                            help: "\(tool.title) — \(String(tool.key).uppercased())",
+                            highlight: glass
+                        ) {
+                            model.tool = tool
+                        }
+                        .keyboardShortcut(shortcut(tool.key))
+                    }
                     EditorIconButton(
-                        symbol: tool.symbol,
-                        selected: model.tool == tool,
-                        help: "\(tool.title) — \(String(tool.key).uppercased())"
+                        symbol: "wand.and.stars",
+                        selected: false,
+                        help: "Найти и скрыть личное: карты, телефоны, почты, суммы, токены"
                     ) {
-                        model.tool = tool
+                        model.addPrivateBlurs()
                     }
-                    .keyboardShortcut(shortcut(tool.key))
+                    .disabled(model.findingPrivate)
                 }
-            }
+                .glassGroup("tools", in: glass)
 
-            EditorIconButton(
-                symbol: "wand.and.stars",
-                selected: false,
-                help: "Найти и скрыть личное: карты, телефоны, почты, суммы, токены"
-            ) {
-                model.addPrivateBlurs()
-            }
-            .disabled(model.findingPrivate)
+                options
 
-            separator
-            options
-            Spacer(minLength: 12)
+                Spacer(minLength: 0)
 
-            if model.tool != .crop {
-                backgroundPicker
-                separator
-            }
-
-            HStack(spacing: 2) {
-                EditorIconButton(symbol: "arrow.uturn.backward", selected: false, help: "Отменить — ⌘Z") {
-                    model.undo()
+                if model.tool != .crop {
+                    backgroundPicker.glassGroup("background", in: glass)
                 }
-                .keyboardShortcut(model.isTyping ? nil : KeyboardShortcut("z", modifiers: .command))
-                .disabled(!model.canUndo)
 
-                EditorIconButton(symbol: "arrow.uturn.forward", selected: false, help: "Повторить — ⇧⌘Z") {
-                    model.redo()
+                HStack(spacing: 2) {
+                    EditorIconButton(symbol: "arrow.uturn.backward", selected: false, help: "Отменить — ⌘Z") {
+                        model.undo()
+                    }
+                    .keyboardShortcut(model.isTyping ? nil : KeyboardShortcut("z", modifiers: .command))
+                    .disabled(!model.canUndo)
+
+                    EditorIconButton(symbol: "arrow.uturn.forward", selected: false, help: "Повторить — ⇧⌘Z") {
+                        model.redo()
+                    }
+                    .keyboardShortcut(model.isTyping ? nil : KeyboardShortcut("z", modifiers: [.command, .shift]))
+                    .disabled(!model.canRedo)
                 }
-                .keyboardShortcut(model.isTyping ? nil : KeyboardShortcut("z", modifiers: [.command, .shift]))
-                .disabled(!model.canRedo)
-            }
+                .glassGroup("history", in: glass)
 
-            separator
-
-            Button("Отмена") {
-                if model.tool == .crop {
-                    model.cancelCrop()
-                } else {
-                    state.closeEditor(model)
-                }
-            }
-            .keyboardShortcut(model.isTyping ? nil : KeyboardShortcut.cancelAction)
-
-            Button {
-                if model.tool == .crop {
-                    model.finishCrop()
-                } else {
-                    state.finishEditing(model)
-                }
-            } label: {
-                ZStack {
-                    Text(model.tool == .crop ? "Обрезать" : "Готово").opacity(model.saving ? 0 : 1)
-                    if model.saving {
-                        ProgressView().controlSize(.small)
+                Button("Отмена") {
+                    if model.tool == .crop {
+                        model.cancelCrop()
+                    } else {
+                        state.cancelEditing(model)
                     }
                 }
-                .frame(minWidth: 64)
+                .buttonStyle(.glass)
+                .fixedSize()
+                .keyboardShortcut(model.isTyping ? nil : KeyboardShortcut.cancelAction)
+
+                Button {
+                    if model.tool == .crop {
+                        model.finishCrop()
+                    } else {
+                        state.finishEditing(model)
+                    }
+                } label: {
+                    ZStack {
+                        Text(model.tool == .crop ? "Обрезать" : "Готово").opacity(model.saving ? 0 : 1)
+                        if model.saving {
+                            ProgressView().controlSize(.small)
+                        }
+                    }
+                }
+                .buttonStyle(.glassProminent)
+                .fixedSize()
+                .keyboardShortcut(model.isTyping ? nil : KeyboardShortcut.defaultAction)
+                .disabled(model.saving)
             }
-            .buttonStyle(.borderedProminent)
-            .keyboardShortcut(model.isTyping ? nil : KeyboardShortcut.defaultAction)
-            .disabled(model.saving)
+            .buttonBorderShape(.capsule)
+            .controlSize(.extraLarge)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .glassCard(cornerRadius: 16)
-        .padding(.horizontal, 16)
-        .padding(.bottom, 16)
+        // Капсулы перетекают при смене инструмента и выборе правки.
+        .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: model.tool)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: model.selected?.id)
+        .padding(.horizontal, 20)
+        .padding(.bottom, 20)
     }
 
     /// Фон прямо в редакторе: «без фона» и четыре градиента. Видно сразу.
@@ -343,39 +350,42 @@ struct EditorView: View {
     private var options: some View {
         switch model.tool {
         case .blur:
-            blurOptions
+            blurOptions.padding(.horizontal, 6).glassGroup("options", in: glass)
         case .crop:
-            hint("Тяни углы и края · внутри — двигать · Shift — квадрат")
             Button("Сбросить") { model.resetCrop() }
-                .controlSize(.small)
+                .buttonStyle(.glass)
+                .glassEffectID("options", in: glass)
+            hint("Тяни углы и края. С Shift — квадрат.")
         case .select:
             if let selected = model.selected {
-                if selected.isBlur {
-                    blurOptions
-                } else {
-                    inkOptions(activeInk: selected.ink)
+                HStack(spacing: 8) {
+                    if selected.isBlur {
+                        blurOptions
+                    } else {
+                        inkOptions(activeInk: selected.ink)
+                    }
+                    EditorIconButton(symbol: "trash", selected: false, help: "Удалить — ⌫") {
+                        model.deleteSelected()
+                    }
+                    .keyboardShortcut(model.isTyping ? nil : KeyboardShortcut(.delete, modifiers: []))
                 }
-                separator
-                EditorIconButton(symbol: "trash", selected: false, help: "Удалить — ⌫") {
-                    model.deleteSelected()
-                }
-                .keyboardShortcut(model.isTyping ? nil : KeyboardShortcut(.delete, modifiers: []))
-            } else {
-                hint("Нажми на правку, чтобы выбрать и двигать · двойной клик по тексту — изменить")
+                .padding(.leading, 6)
+                .glassGroup("options", in: glass)
             }
         default:
-            inkOptions(activeInk: model.textEditing?.ink ?? model.ink)
+            inkOptions(activeInk: model.textEditing?.ink ?? model.ink).glassGroup("options", in: glass)
         }
     }
 
     private var blurOptions: some View {
         HStack(spacing: 12) {
-            Picker("", selection: Binding(get: { model.blurKind }, set: { model.blurKind = $0 })) {
+            Picker("Как скрывать", selection: Binding(get: { model.blurKind }, set: { model.blurKind = $0 })) {
                 ForEach(BlurKind.allCases) { kind in
                     Text(kind.title).tag(kind)
                 }
             }
             .pickerStyle(.segmented)
+            .controlSize(.regular)
             .labelsHidden()
             .fixedSize()
 
@@ -383,9 +393,10 @@ struct EditorView: View {
                 Image(systemName: "circle.dotted")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
-                Slider(value: Binding(get: { model.blurStrength }, set: { model.blurStrength = $0 }), in: 0...1)
+                Slider(value: Binding(get: { model.blurStrength }, set: { model.blurStrength = $0 }), in: 0...1) { Text("Сила") }
+                    .labelsHidden()
                     .controlSize(.small)
-                    .frame(width: 110)
+                    .frame(minWidth: 50, idealWidth: 100, maxWidth: 100)
                 Image(systemName: "circle.fill")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
@@ -435,6 +446,8 @@ private struct EditorIconButton: View {
     let symbol: String
     let selected: Bool
     let help: String
+    /// Общее пространство — подсветка скользит между кнопками группы.
+    var highlight: Namespace.ID?
     let action: () -> Void
     @Environment(\.isEnabled) private var enabled
 
@@ -444,15 +457,24 @@ private struct EditorIconButton: View {
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(selected ? Color.accentColor : Color.primary)
                 .frame(width: 32, height: 28)
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(selected ? Color.accentColor.opacity(0.18) : Color.clear)
-                )
+                .background {
+                    if selected {
+                        if let highlight {
+                            Capsule()
+                                .fill(Color.accentColor.opacity(0.18))
+                                .matchedGeometryEffect(id: "tool-highlight", in: highlight)
+                        } else {
+                            Capsule().fill(Color.accentColor.opacity(0.18))
+                        }
+                    }
+                }
                 .contentShape(Rectangle())
                 .opacity(enabled ? 1 : 0.3)
         }
         .buttonStyle(.plain)
         .help(help)
+        .accessibilityLabel(help)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -475,6 +497,8 @@ private struct EditorColorDot: View {
         }
         .buttonStyle(.plain)
         .help(ink.title)
+        .accessibilityLabel(ink.title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -509,6 +533,8 @@ private struct EditorBackgroundDot: View {
         }
         .buttonStyle(.plain)
         .help(style.map { "Фон: \($0.rawValue)" } ?? "Без фона")
+        .accessibilityLabel(style.map { "Фон: \($0.rawValue)" } ?? "Без фона")
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -524,12 +550,14 @@ private struct EditorWidthButton: View {
                 .frame(width: width.dot, height: width.dot)
                 .frame(width: 28, height: 28)
                 .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    Capsule()
                         .fill(selected ? Color.accentColor.opacity(0.18) : Color.clear)
                 )
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .help("Размер: \(width.title.lowercased())")
+        .accessibilityLabel("Размер: \(width.title.lowercased())")
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

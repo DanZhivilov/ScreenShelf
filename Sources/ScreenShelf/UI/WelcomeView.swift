@@ -47,8 +47,9 @@ struct WelcomeView: View {
                 Text("Начать")
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
+            .buttonStyle(.glassProminent)
+            .buttonBorderShape(.capsule)
+            .controlSize(.extraLarge)
             .keyboardShortcut(.defaultAction)
         }
         .padding(28)

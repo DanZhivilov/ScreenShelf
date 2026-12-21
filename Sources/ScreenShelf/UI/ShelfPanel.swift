@@ -53,6 +53,7 @@ final class ShelfController {
                 AppState.shared.hasNewScreens = false
             } else {
                 scheduleHide()
+                relayoutSoon() // сжаться, если под мышкой что-то удалили
             }
         }
     }
@@ -63,10 +64,15 @@ final class ShelfController {
     /// Состояние карточек хранится здесь, а не в @State
     /// (макрос @State недоступен без полного Xcode).
     var hoveringID: UUID?
-    /// Держать полочку открытой (пока открыты настройки).
-    var holdOpen = false {
-        didSet { holdOpen ? cancelHide() : scheduleHide() }
+    /// Окна, пока открыты которые полочка не прячется (настройки, редакторы).
+    /// Набор, а не флаг: закрыли одно окно — остальные продолжают держать.
+    private var holders: Set<String> = [] {
+        didSet { holders.isEmpty ? scheduleHide() : cancelHide() }
     }
+    var holdOpen: Bool { !holders.isEmpty }
+
+    func hold(_ id: String) { holders.insert(id) }
+    func release(_ id: String) { holders.remove(id) }
     var selection: Set<UUID> = [] {
         didSet { selection.isEmpty ? scheduleHide() : cancelHide() }
     }
@@ -100,9 +106,12 @@ final class ShelfController {
         let next = ShelfToast(text: text, symbol: symbol, actionTitle: actionTitle, action: action)
         toast = next
         if panel == nil { show() }
+        AccessibilityNotification.Announcement(text).post()
         toastTask?.cancel()
+        // Кнопку («Вернуть») и «Делаю…» держим дольше, короткое «Скопировано» — не задерживаем.
+        let seconds = actionTitle != nil || text.hasSuffix("…") ? 5.0 : 2.5
         toastTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled, let self, self.toast?.id == next.id else { return }
             self.toast = nil
             self.relayout()
@@ -124,7 +133,20 @@ final class ShelfController {
     }
 
     @ObservationIgnored private var panel: ShelfPanel?
-    @ObservationIgnored private var hostingView: NSView?
+    @ObservationIgnored private var motion: ShelfMotion?
+
+    @ObservationIgnored private var tintView: NSView?
+
+    /// Цвет лежит под стеклом: блики и преломление остаются поверх него.
+    /// Родной tintColor не подходит — macOS делает его серым, пока окно неактивно,
+    /// а полочка фокус не забирает.
+    func applyTint() {
+        tintView?.layer?.backgroundColor = AppState.shared.shelfTintColor
+            .map { NSColor($0).withAlphaComponent(0.55).cgColor }
+    }
+
+    /// Куда окно едет (или уже приехало).
+    @ObservationIgnored private var currentTarget: NSRect?
     @ObservationIgnored private var hideTask: Task<Void, Never>?
 
     var isVisible: Bool { panel != nil }
@@ -206,7 +228,12 @@ final class ShelfController {
         case 53: // Esc
             hide()
         default:
-            if command, event.charactersIgnoringModifiers?.lowercased() == "c", let index {
+            // По положению клавиш — чтобы работало и на русской раскладке.
+            if command, event.keyCode == 3 { // F
+                beginSearch()
+                return nil
+            }
+            if command, event.keyCode == 8, let index { // C
                 state.copy(items[index])
                 showToast("Скопировано", symbol: "doc.on.doc")
                 return nil
@@ -226,24 +253,36 @@ final class ShelfController {
         }
 
         let hosting = NSHostingView(rootView: ShelfView().environment(AppState.shared))
-        hosting.layoutSubtreeIfNeeded()
-        let size = hosting.fittingSize
+        hosting.sizingOptions = [] // размер задаёт окно
+        let size = contentSize()
 
-        // Контейнер: родное стекло macOS с SwiftUI внутри, уголок изменения размера сверху.
-        let container = NSView(frame: NSRect(origin: .zero, size: size))
-        // Размытие того, что под полочкой. state = .active — работает всегда,
-        // даже когда окно не в фокусе (иначе macOS делает его серым).
-        let blur = NSVisualEffectView(frame: container.bounds)
-        blur.material = .popover
-        blur.blendingMode = .behindWindow
-        blur.state = .active
-        blur.maskImage = Self.roundedMask(radius: 22)
-        blur.autoresizingMask = [.width, .height]
-        container.addSubview(blur)
-
-        hosting.frame = container.bounds
-        hosting.autoresizingMask = [.width, .height]
-        container.addSubview(hosting)
+        // Родной Liquid Glass: блики, край и подстройку под фон рисует система.
+        // Корень окна неподвижен, а container внутри него масштабируется при появлении.
+        let root = NSView(frame: NSRect(origin: .zero, size: size))
+        root.wantsLayer = true
+        let container = NSView(frame: root.bounds)
+        container.autoresizingMask = [.width, .height]
+        root.addSubview(container)
+        // Стекло рисует и свою тень, но окно режет её прямоугольником — остаются тёмные уголки.
+        // Обрезаем по форме стекла, а тень снаружи даёт окно.
+        container.wantsLayer = true
+        container.layer?.cornerRadius = ShelfView.cornerRadius
+        container.layer?.cornerCurve = .continuous
+        container.layer?.masksToBounds = true
+        let glass = NSGlassEffectView(frame: container.bounds)
+        glass.cornerRadius = ShelfView.cornerRadius
+        glass.autoresizingMask = [.width, .height]
+        glass.contentView = hosting
+        if #available(macOS 27.0, *) {
+            glass.effectIsInteractive = true // отклик стекла на мышь
+        }
+        let tint = NSView(frame: container.bounds)
+        tint.autoresizingMask = [.width, .height]
+        tint.wantsLayer = true
+        tintView = tint
+        applyTint()
+        container.addSubview(tint)
+        container.addSubview(glass)
 
         let corner = ResizeCornerView(frame: NSRect(x: 0, y: size.height - 30, width: 30, height: 30))
         corner.autoresizingMask = [.maxXMargin, .minYMargin]
@@ -255,31 +294,22 @@ final class ShelfController {
 
         let newPanel = ShelfPanel.make()
         newPanel.sharingType = AppState.shared.hideFromCapture ? .none : .readOnly
-        newPanel.contentView = container
-        hostingView = hosting
+        newPanel.contentView = root
         let frame = targetFrame(size: size, screen: Self.cursorScreen())
-        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-
-        newPanel.setFrame(reduceMotion ? frame : frame.offsetBy(dx: 0, dy: -16), display: false)
-        newPanel.alphaValue = 0
+        newPanel.setFrame(frame, display: false)
+        let motion = ShelfMotion(panel: newPanel, view: container)
         newPanel.orderFrontRegardless()
         panel = newPanel
-
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.25
-            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            newPanel.animator().alphaValue = 1
-            if !reduceMotion {
-                newPanel.animator().setFrame(frame, display: true)
-            }
-        }
+        self.motion = motion
+        currentTarget = frame
+        motion.animate(to: 1)
         scheduleHide()
     }
 
     func hide() {
         guard let current = panel else { return }
         panel = nil
-        hostingView = nil
+        currentTarget = nil
         cancelHide()
         renamingID = nil
         hoveringID = nil
@@ -290,15 +320,14 @@ final class ShelfController {
         query = ""
         selection = []
         thumbnails = [:]
-        NSAnimationContext.runAnimationGroup({ context in
-            context.duration = 0.2
-            current.animator().alphaValue = 0
-        }, completionHandler: {
-            MainActor.assumeIsolated {
-                current.orderOut(nil)
-                current.contentView = nil
-            }
-        })
+        let leaving = motion
+        motion = nil
+        tintView = nil
+        leaving?.animate(to: 0) {
+            current.orderOut(nil)
+            current.contentView = nil
+            _ = leaving // держим до конца анимации
+        }
     }
 
     var anchorView: NSView? { panel?.contentView }
@@ -343,28 +372,36 @@ final class ShelfController {
         }
     }
 
-    /// Маска со скруглёнными углами для размытия.
-    private static func roundedMask(radius: CGFloat) -> NSImage {
-        let side = radius * 2 + 1
-        let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
-            NSColor.black.setFill()
-            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
-            return true
-        }
-        image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
-        image.resizingMode = .stretch
-        return image
-    }
-
+    /// Сразу, без анимации, — когда тянут за уголок.
     func relayoutNow() {
-        relayout()
+        relayout(animated: false)
     }
 
-    private func relayout() {
-        guard let panel, let hosting = hostingView else { return }
-        hosting.layoutSubtreeIfNeeded()
-        let frame = targetFrame(size: hosting.fittingSize, screen: panel.screen ?? Self.cursorScreen())
-        panel.setFrame(frame, display: true, animate: false)
+    private func contentSize() -> NSSize {
+        let state = AppState.shared
+        let needed = ShelfView.listHeight(forCards: max(state.visibleShelfItems.count, 1))
+        return NSSize(
+            width: CGFloat(state.shelfWidth),
+            height: ShelfView.height(list: CGFloat(min(needed, state.shelfListHeight)))
+        )
+    }
+
+    private func relayout(animated: Bool = true) {
+        guard let panel, let current = currentTarget else { return }
+        var size = contentSize()
+        // Под мышкой не сжимаемся: иначе карточки уезжают из-под курсора, когда удаляешь подряд.
+        if animated, hovering { size.height = max(size.height, current.height) }
+        let frame = targetFrame(size: size, screen: panel.screen ?? Self.cursorScreen())
+        guard frame != current || !animated else { return }
+        currentTarget = frame
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = animated && !reduceMotion ? 0.32 : 0
+            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.3, 0, 0.1, 1)
+            panel.animator().setFrame(frame, display: true)
+        }, completionHandler: {
+            MainActor.assumeIsolated { panel.invalidateShadow() }
+        })
     }
 
     private func scheduleHide() {

@@ -48,5 +48,18 @@ struct HistoryItem: Codable, Identifiable, Equatable, Sendable {
 
     var displayName: String { currentURL.lastPathComponent }
     var baseName: String { currentURL.deletingPathExtension().lastPathComponent }
+    /// Имя для глаз: без расширения и дефисов. Файл на диске называется по-прежнему (см. displayName).
+    var title: String { Self.title(fromBase: baseName) }
+
+    static func title(fromBase base: String) -> String {
+        // Дата и длительность из имени повторяют вторую строку карточки — убираем.
+        var text = base.replacing(#/-\d{4}-\d{2}-\d{2}-\d{4}(-(\d+ч)?(\d+м)?(\d+с)?)?(-\d+)?$/#, with: "")
+        if text.isEmpty { text = base }
+        // Дефис между цифрами — часть даты или номера, остальные — просто пробелы.
+        text = text.replacing(#/(?<before>\D)-|-(?<after>\D)/#) { match in
+            "\(match.output.before ?? "") \(match.output.after ?? "")"
+        }
+        return text.prefix(1).uppercased() + text.dropFirst()
+    }
     var originalBase: String { (originalName as NSString).deletingPathExtension }
 }

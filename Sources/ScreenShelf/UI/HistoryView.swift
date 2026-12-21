@@ -35,7 +35,7 @@ struct HistoryView: View {
     @Environment(AppState.self) private var state
     @FocusState private var searchFocused: Bool
 
-    private var browser: HistoryBrowser { HistoryBrowser.shared }
+    @Bindable private var browser = HistoryBrowser.shared
 
     private var items: [HistoryItem] {
         let query = browser.query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -56,87 +56,41 @@ struct HistoryView: View {
 
     var body: some View {
         let visible = items
-        VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    TextField("Имя, приложение или текст на скрине", text: Binding(
-                        get: { HistoryBrowser.shared.query },
-                        set: { HistoryBrowser.shared.query = $0 }
-                    ))
-                    .textFieldStyle(.plain)
-                    .focused($searchFocused)
-                    .onExitCommand { HistoryBrowser.shared.query = "" }
-                    if !browser.query.isEmpty {
-                        Button {
-                            HistoryBrowser.shared.query = ""
-                        } label: {
-                            Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Очистить поиск")
-                    }
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-
-                Picker("", selection: Binding(
-                    get: { HistoryBrowser.shared.filter },
-                    set: { HistoryBrowser.shared.filter = $0 }
-                )) {
-                    ForEach(HistoryFilter.allCases) { filter in
-                        Text(filter.rawValue).tag(filter)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 34) // под прозрачной строкой заголовка
-            .padding(.bottom, 12)
-
-            Divider()
-
+        Group {
             if visible.isEmpty {
-                VStack(spacing: 8) {
-                    Image(systemName: browser.query.isEmpty ? "photo.on.rectangle" : "magnifyingglass")
-                        .font(.system(size: 28))
-                        .foregroundStyle(.secondary)
-                    Text(browser.query.isEmpty ? "Здесь пока пусто" : "Ничего не нашлось")
-                        .foregroundStyle(.secondary)
+                Group {
+                    if browser.query.isEmpty {
+                        ContentUnavailableView(
+                            "Здесь пока пусто",
+                            systemImage: "photo.on.rectangle",
+                            description: Text("Сделай скрин — ⌘⇧4, и он появится тут.")
+                        )
+                    } else {
+                        ContentUnavailableView(
+                            "Ничего не нашлось",
+                            systemImage: "magnifyingglass",
+                            description: Text("Попробуй другое слово или фильтр «Все».")
+                        )
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
                     LazyVGrid(
-                        columns: [GridItem(.adaptive(minimum: 180, maximum: 260), spacing: 14)],
-                        spacing: 16
+                        columns: [GridItem(.adaptive(minimum: 190, maximum: 280), spacing: 20)],
+                        spacing: 24
                     ) {
                         ForEach(visible) { item in
                             HistoryTile(item: item)
                         }
                     }
-                    .padding(16)
+                    .padding(20)
                 }
             }
 
-            Divider()
-
-            HStack {
-                Text("Показано \(visible.count) из \(state.history.count)")
-                Spacer()
-                Button("Открыть папку скринов") { state.openRoot() }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Color.accentColor)
-            }
-            .font(.system(size: 11))
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
         }
-        .frame(minWidth: 640, minHeight: 420)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(minWidth: 760, minHeight: 420)
         .background {
             // ⌘F — сразу к поиску.
             Button("") { searchFocused = true }
@@ -144,7 +98,25 @@ struct HistoryView: View {
                 .opacity(0)
                 .allowsHitTesting(false)
         }
-        .onAppear { searchFocused = true }
+        .navigationTitle("История")
+        .navigationSubtitle("\(visible.count) \(AppState.plural(visible.count, "скрин", "скрина", "скринов"))")
+        .searchable(text: $browser.query, placement: .toolbar, prompt: "Имя или текст")
+        .searchFocused($searchFocused)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Picker("Фильтр", selection: $browser.filter) {
+                    ForEach(HistoryFilter.allCases) { filter in
+                        Text(filter.rawValue).tag(filter)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button("Открыть папку скринов", systemImage: "folder") { state.openRoot() }
+                    .help("Открыть папку скринов")
+            }
+        }
     }
 }
 
@@ -153,9 +125,16 @@ private struct HistoryTile: View {
 
     @Environment(AppState.self) private var state
 
+    /// Приложение — только если его ещё нет в названии.
+    private var appName: String? {
+        guard let app = item.app, !item.title.localizedStandardContains(app) else { return nil }
+        return app.capitalized
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 3) {
             preview
+                .padding(.bottom, 5)
                 .overlay {
                     if !item.failed {
                         // Двойной клик — открыть, тянуть — перетащить в любое приложение.
@@ -168,21 +147,24 @@ private struct HistoryTile: View {
                     }
                 }
 
-            Text(item.displayName)
-                .font(.system(size: 11, weight: .medium))
+            Text(item.title)
+                .font(.system(size: 13, weight: .medium))
                 .lineLimit(1)
-                .truncationMode(.middle)
                 .help(item.displayName)
             HStack(spacing: 4) {
                 if item.isPinned {
-                    Image(systemName: "pin.fill").foregroundStyle(.orange)
+                    Image(systemName: "pin.fill").font(.system(size: 9))
                 }
-                Text([item.app, RelativeTime.string(for: item.date)].compactMap { $0 }.joined(separator: " · "))
-                    .lineLimit(1)
+                RelativeTimeText(date: item.date, prefix: appName)
             }
-            .font(.system(size: 10))
+            .font(.system(size: 11))
             .foregroundStyle(.secondary)
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(item.failed ? "Не удалось обработать: \(item.displayName)" : item.title)
+        .accessibilityValue(RelativeTime.string(for: item.date))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { if !item.failed { state.open(item) } }
         .contextMenu {
             if !item.failed {
                 Button("Открыть") { state.open(item) }
@@ -213,7 +195,7 @@ private struct HistoryTile: View {
 
     private var preview: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(Color.primary.opacity(0.06))
             if let thumbnail = HistoryBrowser.shared.thumbnails[item.id] {
                 Image(nsImage: thumbnail)
@@ -238,12 +220,12 @@ private struct HistoryTile: View {
                 }
             }
         }
-        .frame(height: 120)
+        .frame(height: 136)
         .frame(maxWidth: .infinity)
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5)
         )
     }
 

@@ -12,8 +12,9 @@ struct ShelfView: View {
         Binding(get: { state.shelf.query }, set: { state.shelf.query = $0 })
     }
 
-    static let cardHeight: CGFloat = 56
-    static let cardSpacing: CGFloat = 4
+    static let cornerRadius: CGFloat = 26
+    static let cardHeight: CGFloat = 62
+    static let cardSpacing: CGFloat = 2
     static let visibleCards = 5
 
     static func listHeight(forCards count: Int) -> Double {
@@ -21,67 +22,48 @@ struct ShelfView: View {
         return n * Double(cardHeight) + max(0, n - 1) * Double(cardSpacing)
     }
 
-    /// Высота списка: сколько нужно карточкам, но не больше выбранной пользователем.
-    private var contentHeight: CGFloat { CGFloat(Self.listHeight(forCards: items.count)) }
-    private var listHeight: CGFloat { min(contentHeight, CGFloat(state.shelfListHeight)) }
+    static let padding: CGFloat = 10
+    static let sectionSpacing: CGFloat = 6
+    static let headerHeight: CGFloat = 28
+    static let footerHeight: CGFloat = 30
+
+    /// Высота всей полочки. Размер задаёт окно, а содержимое его заполняет —
+    /// поэтому при анимации они не могут разъехаться.
+    static func height(list: CGFloat) -> CGFloat {
+        padding * 2 + headerHeight + footerHeight + sectionSpacing * 2 + list
+    }
 
     var body: some View {
-        Group {
-            VStack(alignment: .leading, spacing: 6) {
-                header
+        VStack(alignment: .leading, spacing: Self.sectionSpacing) {
+            header
+                .frame(height: Self.headerHeight)
 
-                if items.isEmpty {
-                    Text(state.shelf.searching && !state.shelf.query.isEmpty ? "Ничего не нашлось" : "Скринов пока нет")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, minHeight: 56)
-                } else {
-                    ScrollViewReader { proxy in
-                        ScrollView(.vertical) {
-                            VStack(spacing: Self.cardSpacing) {
-                                ForEach(items) { item in
-                                    ShelfCard(item: item)
-                                        .id(item.id)
-                                        .transition(
-                                            reduceMotion
-                                                ? .opacity
-                                                : .move(edge: .top).combined(with: .opacity)
-                                        )
-                                }
-                            }
-                        }
-                        .scrollIndicators(contentHeight > listHeight + 1 ? .automatic : .never)
-                        .frame(height: listHeight)
-                        // Стрелки на клавиатуре — список едет за выбранным скрином.
-                        .onChange(of: state.shelf.keyboardFocusID) { _, id in
-                            guard let id else { return }
-                            withAnimation(.easeInOut(duration: 0.15)) {
-                                proxy.scrollTo(id)
-                            }
-                        }
-                    }
-                }
+            list
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 
+            // Плашка занимает место нижней строки, а не раздвигает полочку.
+            ZStack {
                 if let toast = state.shelf.toast {
                     ToastRow(toast: toast) { state.shelf.runToastAction() }
                         .transition(.opacity)
+                } else {
+                    footer
+                        .transition(.opacity)
                 }
-
-                footer
             }
-            .padding(10)
-            .frame(width: CGFloat(state.shelfWidth))
-            .background { ShelfGlass(tint: state.shelfTintColor, transparency: state.shelfTransparency) }
-            .overlay(alignment: .topLeading) {
-                ResizeHandle()
-            }
+            .frame(height: Self.footerHeight)
+            .animation(.easeInOut(duration: 0.2), value: state.shelf.toast == nil)
         }
-        .animation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(duration: 0.35), value: items.map(\.id))
-        .animation(.easeInOut(duration: 0.2), value: state.shelf.toast?.id)
+        .padding(Self.padding)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { ShelfDensity(transparency: state.shelfTransparency) }
+        .overlay(alignment: .topLeading) {
+            ResizeHandle()
+        }
         .onHover { state.shelf.hovering = $0 }
         .overlay {
             if state.shelf.dropTargeted {
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
                     .strokeBorder(Color.accentColor, lineWidth: 2)
                     .allowsHitTesting(false)
             }
@@ -113,155 +95,180 @@ struct ShelfView: View {
         }
     }
 
+    private var list: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.vertical) {
+                VStack(spacing: Self.cardSpacing) {
+                    ForEach(items) { item in
+                        ShelfCard(item: item)
+                            .id(item.id)
+                            .transition(cardTransition)
+                    }
+                }
+                .animation(reduceMotion ? .easeInOut(duration: 0.15) : .smooth(duration: 0.32), value: items.map(\.id))
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollIndicators(.automatic)
+            // Стрелки на клавиатуре — список едет за выбранным скрином.
+            .onChange(of: state.shelf.keyboardFocusID) { _, id in
+                guard let id else { return }
+                withAnimation(.easeInOut(duration: 0.15)) {
+                    proxy.scrollTo(id)
+                }
+            }
+        }
+        .overlay {
+            if items.isEmpty {
+                Text(state.shelf.searching && !state.shelf.query.isEmpty ? "Ничего не нашлось" : "Скринов пока нет")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.glassSecondary)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: items.isEmpty)
+    }
+
+    /// Новый скрин съезжает сверху; удалённый тает на месте, а соседи смыкаются.
+    private var cardTransition: AnyTransition {
+        guard !reduceMotion else { return .opacity }
+        return .asymmetric(
+            insertion: .move(edge: .top).combined(with: .opacity),
+            removal: .opacity.combined(with: .scale(scale: 0.94))
+        )
+    }
+
     @ViewBuilder
     private var footer: some View {
         let selected = state.selectedItems
-        HStack(spacing: 12) {
+        Group {
             if selected.isEmpty {
-                Button {
-                    state.openRoot()
-                } label: {
-                    Label("Открыть папку", systemImage: "folder")
-                }
-                Spacer()
-                if state.readyShelfItems.count > 1 {
-                    Button("Выбрать все") { state.selectAll() }
+                HStack(spacing: 12) {
+                    Button {
+                        state.openRoot()
+                    } label: {
+                        Label("Открыть папку", systemImage: "folder")
+                    }
+                    Spacer()
+                    if state.readyShelfItems.count > 1 {
+                        Button("Выбрать все") { state.selectAll() }
+                    }
                 }
             } else {
-                Text("Выбрано: \(selected.count)")
-                    .foregroundStyle(.primary)
-                Spacer()
-                if !selected.filter({ !$0.isVideo }).isEmpty {
-                    Menu {
-                        Button("Шпаргалка поверх окон") {
-                            let images = selected.filter { !$0.isVideo }.sorted { $0.date < $1.date }
-                            FloatingShotController.shared.show(images.map(\.currentURL))
-                        }
-                        Button("Собрать в PDF") { state.exportPDF(selected) }
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
-                    }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-                    .help("Шпаргалка поверх окон или PDF")
-                    .accessibilityLabel("Ещё: шпаргалка или PDF")
+                // На узкой полочке подписи не помещаются — остаются одни значки.
+                ViewThatFits(in: .horizontal) {
+                    selectionBar(selected, titles: true)
+                    selectionBar(selected, titles: false)
                 }
-                Button {
-                    state.share(selected)
-                } label: {
-                    Label("Отправить", systemImage: "square.and.arrow.up")
-                }
-                Button {
-                    state.copyFiles(selected)
-                } label: {
-                    Label("Копировать", systemImage: "doc.on.doc")
-                }
-                Button {
-                    state.shelf.selection = []
-                } label: {
-                    Image(systemName: "xmark.circle")
-                }
-                .help("Снять выделение")
-                .accessibilityLabel("Снять выделение")
             }
         }
+        .lineLimit(1)
         .buttonStyle(.plain)
         .font(.system(size: 12))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(.glassSecondary)
+        .frame(minHeight: 22)
         .padding(.horizontal, 6)
         .padding(.bottom, 2)
     }
 
+    private func selectionBar(_ selected: [HistoryItem], titles: Bool) -> some View {
+        HStack(spacing: titles ? 12 : 4) {
+            Text("Выбрано: \(selected.count)")
+                .foregroundStyle(Color.primary)
+                .fixedSize()
+            Spacer(minLength: 8)
+            if selected.contains(where: { !$0.isVideo }) {
+                Menu {
+                    Button("Шпаргалка поверх окон") {
+                        let images = selected.filter { !$0.isVideo }.sorted { $0.date < $1.date }
+                        FloatingShotController.shared.show(images.map(\.currentURL))
+                    }
+                    Button("Собрать в PDF") { state.exportPDF(selected) }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .frame(width: 24, height: 22)
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("Шпаргалка поверх окон или PDF")
+                .accessibilityLabel("Ещё: шпаргалка или PDF")
+            }
+            if titles {
+                Button { state.share(selected) } label: {
+                    Label("Отправить", systemImage: "square.and.arrow.up").fixedSize()
+                }
+                Button { copySelected(selected) } label: {
+                    Label("Копировать", systemImage: "doc.on.doc").fixedSize()
+                }
+            } else {
+                IconButton(title: "Отправить", symbol: "square.and.arrow.up") { state.share(selected) }
+                IconButton(title: "Копировать", symbol: "doc.on.doc") { copySelected(selected) }
+            }
+            IconButton(title: "Снять выделение", symbol: "xmark.circle") { state.shelf.selection = [] }
+        }
+    }
+
+    private func copySelected(_ selected: [HistoryItem]) {
+        state.copyFiles(selected)
+        state.shelf.showToast("Скопировано: \(selected.count)", symbol: "doc.on.doc")
+    }
+
     private var header: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 2) {
             if state.shelf.searching {
-                TextField("Имя, приложение или текст", text: queryBinding)
+                TextField("Поиск", text: queryBinding)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 12))
+                    .foregroundStyle(Color.primary)
+                    .font(.system(size: 14))
                     .focused($searchFocused)
                     .onExitCommand { state.shelf.endSearch() }
-                    .padding(.leading, 18) // место под ручку изменения размера
             } else {
-                Text("ScreenShelf")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.leading, 18) // место под ручку изменения размера
+                Text("Скрины")
+                    .foregroundStyle(Color.primary)
+                    .font(.system(size: 15, weight: .semibold))
                 Spacer()
             }
-            Button {
+            IconButton(
+                title: state.shelf.searching ? "Закрыть поиск" : "Поиск",
+                symbol: state.shelf.searching ? "xmark.circle.fill" : "magnifyingglass",
+                help: state.shelf.searching ? "Закрыть поиск" : "Поиск по имени и тексту на скринах — ⌘F"
+            ) {
                 if state.shelf.searching {
                     state.shelf.endSearch()
                 } else {
                     state.shelf.beginSearch()
                 }
-            } label: {
-                Image(systemName: state.shelf.searching ? "xmark.circle.fill" : "magnifyingglass")
             }
-            .help(state.shelf.searching ? "Закрыть поиск" : "Поиск по имени и тексту на скринах")
-            .accessibilityLabel(state.shelf.searching ? "Закрыть поиск" : "Поиск")
-            Button {
+            IconButton(title: "История скринов", symbol: "square.grid.2x2", help: "Все скрины — История") {
                 state.showHistory()
-            } label: {
-                Image(systemName: "square.grid.2x2")
             }
-            .help("Все скрины — История")
-            .accessibilityLabel("История скринов")
-            Button {
+            IconButton(
+                title: state.shelf.pinned ? "Открепить полочку" : "Закрепить полочку",
+                symbol: state.shelf.pinned ? "pin.fill" : "pin"
+            ) {
                 state.shelf.pinned.toggle()
-            } label: {
-                Image(systemName: state.shelf.pinned ? "pin.fill" : "pin")
             }
-            .help(state.shelf.pinned ? "Открепить" : "Закрепить")
-            .accessibilityLabel(state.shelf.pinned ? "Открепить полочку" : "Закрепить полочку")
-            Button {
-                state.shelf.hide()
-            } label: {
-                Image(systemName: "xmark")
-            }
-            .help("Скрыть")
-            .accessibilityLabel("Скрыть полочку")
+            IconButton(title: "Скрыть полочку", symbol: "xmark") { state.shelf.hide() }
         }
         .buttonStyle(.plain)
-        .font(.system(size: 12, weight: .medium))
-        .padding(.horizontal, 6)
-        .padding(.top, 2)
+        .font(.system(size: 13))
+        .foregroundStyle(.glassSecondary)
+        .padding(.leading, 8)
+        .padding(.top, 4)
     }
 }
 
 
-/// Стекло полочки поверх размытия окна: плотность, цвет и блик по краю.
-private struct ShelfGlass: View {
-    let tint: Color?
+/// Плотность для тех, кому стекло слишком прозрачное. На 100% слоя нет — чистое системное стекло.
+private struct ShelfDensity: View {
     /// 1 — чистое стекло, 0 — непрозрачно.
     let transparency: Double
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
-        ZStack {
-            Color(nsColor: .windowBackgroundColor).opacity(1 - transparency)
-            if let tint {
-                tint.opacity(0.22 + 0.18 * transparency)
-            }
-            // Мягкий свет сверху, как у стекла.
-            LinearGradient(
-                colors: [Color.white.opacity(0.10), Color.white.opacity(0)],
-                startPoint: .top,
-                endPoint: .center
-            )
-        }
-        .clipShape(shape)
-        .overlay(
-            shape.strokeBorder(
-                LinearGradient(
-                    colors: [Color.white.opacity(0.55), Color.white.opacity(0.08), Color.white.opacity(0.25)],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                ),
-                lineWidth: 1
-            )
-        )
-        .animation(.easeInOut(duration: 0.25), value: transparency)
+        Color(nsColor: .windowBackgroundColor)
+            .opacity(1 - transparency)
+            .clipShape(.rect(cornerRadius: ShelfView.cornerRadius))
+            .animation(.easeInOut(duration: 0.25), value: transparency)
     }
 }
 
@@ -275,11 +282,12 @@ private struct ToastRow: View {
         HStack(spacing: 8) {
             Image(systemName: toast.symbol)
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.glassSecondary)
             Text(toast.text)
                 .font(.system(size: 11, weight: .medium))
-                .lineLimit(2)
+                .lineLimit(1)
                 .truncationMode(.middle)
+                .help(toast.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let title = toast.actionTitle {
                 Button(title, action: action)
@@ -289,7 +297,7 @@ private struct ToastRow: View {
             }
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 7)
+        .frame(maxHeight: .infinity)
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(Color.primary.opacity(0.07))

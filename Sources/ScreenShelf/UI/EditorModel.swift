@@ -67,6 +67,12 @@ final class EditorModel {
     var errorText: String?
     /// Есть несохранённые изменения.
     var dirty = false
+    /// То же, но с учётом недописанного текста и непринятой обрезки.
+    var hasUnsavedWork: Bool {
+        dirty
+            || (isTyping && !textDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            || (tool == .crop && cropDraft != nil && cropDraft != (crop ?? fullRect))
+    }
 
     var tool: EditorTool {
         didSet { toolChanged(from: oldValue) }
@@ -295,6 +301,18 @@ final class EditorModel {
         guard style != background else { return }
         pushUndo()
         background = style
+    }
+
+    /// Выбор инструмента на нелатинской раскладке («и» вместо B).
+    /// Латинские буквы обрабатывают сами кнопки панели.
+    func handleToolKey(_ event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        guard modifiers.isEmpty, !isTyping,
+              let character = event.charactersIgnoringModifiers?.unicodeScalars.first, !character.isASCII,
+              character.properties.isAlphabetic,
+              let match = EditorTool.allCases.first(where: { $0.keyCode == event.keyCode }) else { return false }
+        tool = match
+        return true
     }
 
     func deleteSelected() {

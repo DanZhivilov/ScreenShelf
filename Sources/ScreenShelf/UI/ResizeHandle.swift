@@ -8,10 +8,10 @@ struct ResizeHandle: View {
 
     var body: some View {
         Image(systemName: "arrow.up.left.and.arrow.down.right")
-            .font(.system(size: 9, weight: .semibold))
+            .font(.system(size: 8, weight: .semibold))
             .foregroundStyle(.secondary)
             .opacity(state.shelf.hovering ? 0.9 : 0)
-            .frame(width: 26, height: 26)
+            .frame(width: 24, height: 24)
             .allowsHitTesting(false)
     }
 }

@@ -28,6 +28,7 @@ final class AppState {
                     forKey: Keys.customTint
                 )
             }
+            shelf.applyTint()
             if shelfTint != .custom {
                 shelfTint = .custom
             } else {
@@ -46,6 +47,7 @@ final class AppState {
     var shelfTint: ShelfTint {
         didSet {
             UserDefaults.standard.set(shelfTint.rawValue, forKey: Keys.shelfTint)
+            shelf.applyTint()
             previewShelf()
         }
     }
@@ -68,7 +70,7 @@ final class AppState {
     // MARK: Размер полочки
 
     static let shelfWidthRange: ClosedRange<Double> = 280...440
-    static let defaultShelfWidth: Double = 300
+    static let defaultShelfWidth: Double = 340
     /// Высота списка: от 2 до 8 карточек.
     static var shelfListHeightRange: ClosedRange<Double> {
         ShelfView.listHeight(forCards: 2)...ShelfView.listHeight(forCards: 8)
@@ -218,7 +220,7 @@ final class AppState {
         } else {
             customTint = .teal
         }
-        shelfTransparency = d.object(forKey: Keys.shelfTransparency) as? Double ?? 0.7
+        shelfTransparency = d.object(forKey: Keys.shelfTransparency) as? Double ?? 1
         history = store.load()
         pruneMissing()
     }
@@ -528,9 +530,10 @@ final class AppState {
     func showHistory() {
         WindowManager.shared.show(
             id: "history",
-            title: "История ScreenShelf",
-            size: CGSize(width: 880, height: 620),
+            title: "История",
+            size: CGSize(width: 1060, height: 680),
             resizable: true,
+            toolbar: true,
             onClose: { HistoryBrowser.shared.reset() }
         ) {
             HistoryView().environment(self)
@@ -636,7 +639,7 @@ final class AppState {
             Log.files.error("Editor: cannot load image")
             return
         }
-        shelf.holdOpen = true
+        shelf.hold(editorID(current.id))
 
         // Окно под размер скрина, но не больше 85% экрана.
         let screen = NSScreen.main?.visibleFrame.size ?? CGSize(width: 1440, height: 900)
@@ -647,7 +650,7 @@ final class AppState {
             (screen.height * 0.85 - chrome.height) / model.pointSize.height
         )
         let size = CGSize(
-            width: max(1060, model.pointSize.width * factor + chrome.width),
+            width: max(1120, model.pointSize.width * factor + chrome.width),
             height: max(560, model.pointSize.height * factor + chrome.height)
         )
 
@@ -656,7 +659,9 @@ final class AppState {
             title: current.displayName,
             size: size,
             resizable: true,
-            onClose: { AppState.shared.shelf.holdOpen = false }
+            shouldClose: { AppState.shared.confirmCloseEditor(model) },
+            onKey: { model.handleToolKey($0) },
+            onClose: { AppState.shared.shelf.release(AppState.shared.editorID(model.item.id)) }
         ) {
             EditorView(model: model).environment(self)
         }
@@ -664,6 +669,32 @@ final class AppState {
 
     func closeEditor(_ model: EditorModel) {
         WindowManager.shared.close(id: editorID(model.item.id))
+    }
+
+    /// «Отмена» в редакторе: если есть правки — сначала спросим.
+    func cancelEditing(_ model: EditorModel) {
+        WindowManager.shared.requestClose(id: editorID(model.item.id))
+    }
+
+    /// true — окно можно закрыть. Есть несохранённые правки — показываем вопрос и пока не закрываем.
+    private func confirmCloseEditor(_ model: EditorModel) -> Bool {
+        guard model.hasUnsavedWork, !model.saving,
+              let window = WindowManager.shared.window(id: editorID(model.item.id)) else { return true }
+        guard window.attachedSheet == nil else { return false }
+        let alert = NSAlert()
+        alert.messageText = "Сохранить правки?"
+        alert.informativeText = "Если не сохранить, всё, что ты добавил на скрин, пропадёт."
+        alert.addButton(withTitle: "Сохранить")
+        alert.addButton(withTitle: "Отмена").keyEquivalent = "\u{1b}"
+        alert.addButton(withTitle: "Не сохранять").hasDestructiveAction = true
+        alert.beginSheetModal(for: window) { response in
+            switch response {
+            case .alertFirstButtonReturn: AppState.shared.finishEditing(model)
+            case .alertThirdButtonReturn: AppState.shared.closeEditor(model)
+            default: break
+            }
+        }
+        return false
     }
 
     /// Сохраняет то, что видно в редакторе, поверх скрина (оригинал — в резервной копии),
@@ -738,6 +769,12 @@ final class AppState {
     }
 
     func trash(_ item: HistoryItem) {
+        // Следующая карточка подъедет под курсор — сразу показываем на ней кнопки.
+        if shelf.hoveringID == item.id {
+            let visible = visibleShelfItems
+            let index = visible.firstIndex { $0.id == item.id }
+            shelf.hoveringID = index.flatMap { visible.indices.contains($0 + 1) ? visible[$0 + 1].id : nil }
+        }
         // Файла уже нет — просто убираем запись.
         EditBackup.remove(item.id)
         guard FileManager.default.fileExists(atPath: item.currentURL.path) else {
@@ -756,11 +793,12 @@ final class AppState {
             shelf.relayoutSoon()
             if let trashed = resulting {
                 lastTrashed = (item, trashed as URL)
-                shelf.showToast("В корзине: \(item.displayName)", symbol: "trash",
+                shelf.showToast("В корзине: \(item.title)", symbol: "trash",
                                 actionTitle: "Вернуть") { AppState.shared.undoTrash() }
             }
         } catch {
             Log.files.error("Trash failed: \(error.localizedDescription, privacy: .public)")
+            shelf.showToast("Не получилось удалить — файл на месте", symbol: "exclamationmark.triangle")
         }
     }
 
@@ -962,9 +1000,8 @@ final class AppState {
     }
 
     private func showTranslation(_ result: ScreenTranslator.Result) {
-        let wasHeld = shelf.holdOpen
-        shelf.holdOpen = true
-        defer { shelf.holdOpen = wasHeld }
+        shelf.hold("dialog")
+        defer { shelf.release("dialog") }
         NSApp.activate()
         let alert = NSAlert()
         alert.messageText = "Перевод: \(result.sourceName) → \(result.targetName)"
@@ -1054,9 +1091,8 @@ final class AppState {
 
     private func confirmOpen(_ links: [URL]) {
         guard let firstLink = links.first else { return }
-        let wasHeld = shelf.holdOpen
-        shelf.holdOpen = true
-        defer { shelf.holdOpen = wasHeld }
+        shelf.hold("dialog")
+        defer { shelf.release("dialog") }
         NSApp.activate()
         let alert = NSAlert()
         alert.messageText = links.count == 1 ? "Открыть ссылку?" : "Нашёл ссылок: \(links.count)"
@@ -1129,6 +1165,7 @@ final class AppState {
             }
         } catch {
             Log.files.error("File operation failed: \(error.localizedDescription, privacy: .public)")
+            shelf.showToast("Не получилось переименовать — файл не изменён", symbol: "exclamationmark.triangle")
         }
     }
 
@@ -1285,15 +1322,21 @@ final class AppState {
     // MARK: Настройки
 
     func showSettings() {
-        shelf.holdOpen = true
-        WindowManager.shared.show(
+        shelf.hold("settings")
+        WindowManager.shared.showTabs(
             id: "settings",
-            title: "Настройки ScreenShelf",
-            size: CGSize(width: 480, height: 640),
-            onClose: { AppState.shared.shelf.holdOpen = false }
-        ) {
-            SettingsView().environment(self)
-        }
+            title: "Настройки",
+            tabs: SettingsTab.allCases.map { tab in
+                let controller = NSHostingController(rootView: SettingsView(tab: tab).environment(self))
+                controller.sizingOptions = .preferredContentSize
+                controller.title = tab.rawValue
+                let item = NSTabViewItem(viewController: controller)
+                item.label = tab.rawValue
+                item.image = NSImage(systemSymbolName: tab.symbol, accessibilityDescription: nil)
+                return item
+            },
+            onClose: { AppState.shared.shelf.release("settings") }
+        )
     }
 
     func setLaunchAtLogin(_ on: Bool) {
@@ -1343,7 +1386,7 @@ final class AppState {
         }
         copy(last)
         if shelf.isVisible {
-            shelf.showToast("Скопирован: \(last.displayName)", symbol: "doc.on.clipboard")
+            shelf.showToast("Скопирован: \(last.title)", symbol: "doc.on.clipboard")
         }
     }
 

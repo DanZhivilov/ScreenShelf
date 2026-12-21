@@ -1,19 +1,6 @@
 import AppKit
 import SwiftUI
 
-extension Category {
-    var tint: Color {
-        switch self {
-        case .video: return .purple
-        case .code: return .blue
-        case .chats: return .teal
-        case .money: return .orange
-        case .social: return .pink
-        case .other: return .gray
-        }
-    }
-}
-
 /// Цвет стекла полочки.
 enum ShelfTint: String, CaseIterable, Identifiable {
     case none, blue, purple, pink, orange, green, custom
@@ -60,61 +47,19 @@ enum ShelfTint: String, CaseIterable, Identifiable {
     }
 }
 
-/// Фон полочки: Liquid Glass с цветом и регулируемой плотностью.
-struct ShelfBackground: ViewModifier {
-    let cornerRadius: CGFloat
-    let tint: Color?
-    /// 1 — чистое стекло, 0 — непрозрачно.
-    let transparency: Double
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        if reduceTransparency {
-            content.background(Color(nsColor: .windowBackgroundColor), in: shape)
-        } else {
-            content
-                .background(Color(nsColor: .windowBackgroundColor).opacity(1 - transparency), in: shape)
-                .glassEffect(tint.map { Glass.regular.tint($0.opacity(0.35)) } ?? Glass.regular, in: shape)
-        }
-    }
+extension ShapeStyle where Self == Color {
+    /// Второстепенный текст на стекле: системный .secondary на белом фоне слишком бледный.
+    static var glassSecondary: Color { .primary.opacity(0.62) }
 }
 
-/// Liquid Glass, а при «Уменьшить прозрачность» — обычный непрозрачный фон.
-struct GlassCard: ViewModifier {
-    let cornerRadius: CGFloat
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if reduceTransparency {
-            content.background(
-                Color(nsColor: .windowBackgroundColor),
-                in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            )
-        } else {
-            content.glassEffect(.regular, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-        }
-    }
-}
-
+/// Группа кнопок на стекле. «Уменьшить прозрачность» система учитывает сама.
+/// Группы с одним id перетекают друг в друга, когда меняется содержимое.
 extension View {
-    func glassCard(cornerRadius: CGFloat) -> some View {
-        modifier(GlassCard(cornerRadius: cornerRadius))
-    }
-}
-
-struct CategoryBadge: View {
-    let category: Category
-
-    var body: some View {
-        Text(category.rawValue)
-            .font(.system(size: 10, weight: .medium))
-            .foregroundStyle(category.tint)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 1)
-            .background(category.tint.opacity(0.16), in: Capsule())
+    func glassGroup(_ id: String, in namespace: Namespace.ID) -> some View {
+        padding(.horizontal, 6)
+            .frame(height: 40)
+            .glassEffect(.regular.interactive(), in: .capsule)
+            .glassEffectID(id, in: namespace)
     }
 }
 
@@ -139,5 +84,37 @@ enum RelativeTime {
         if seconds < 3600 { return "\(Int(seconds / 60)) мин назад" }
         if Calendar.current.isDateInToday(date) { return todayFormatter.string(from: date) }
         return dayFormatter.string(from: date)
+    }
+}
+
+/// «5 мин назад» — само обновляется раз в минуту, пока видно на экране.
+struct RelativeTimeText: View {
+    let date: Date
+    var prefix: String?
+
+    var body: some View {
+        TimelineView(.everyMinute) { _ in
+            Text([prefix, RelativeTime.string(for: date)].compactMap { $0 }.joined(separator: " · "))
+                .lineLimit(1)
+        }
+    }
+}
+
+/// Кнопка-значок: удобная зона нажатия и название для VoiceOver.
+struct IconButton: View {
+    let title: String
+    let symbol: String
+    var help: String?
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .frame(width: 24, height: 22)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help ?? title)
+        .accessibilityLabel(title)
     }
 }

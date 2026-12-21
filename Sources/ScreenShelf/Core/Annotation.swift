@@ -43,6 +43,19 @@ enum EditorTool: String, CaseIterable, Identifiable {
         case .crop: return "c"
         }
     }
+
+    /// Положение той же клавиши на клавиатуре — для русской и других нелатинских раскладок.
+    var keyCode: UInt16 {
+        switch self {
+        case .select: return 9
+        case .blur: return 11
+        case .arrow: return 0
+        case .rect: return 15
+        case .pen: return 35
+        case .text: return 17
+        case .crop: return 8
+        }
+    }
 }
 
 /// Как скрывать область.
