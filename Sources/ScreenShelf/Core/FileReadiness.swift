@@ -1,8 +1,8 @@
 import Foundation
 
 enum FileReadiness {
-    /// Ждёт, пока размер файла перестанет меняться (видео — 1 с, скрин — 0,25 с).
-    /// Проверка живёт только для конкретного файла и заканчивается вместе с ним.
+    /// Waits until the file size stops changing (1 s for video, 0.25 s for screenshots).
+    /// The check exists only for one specific file and ends with it.
     static func waitUntilStable(_ url: URL, isVideo: Bool) async -> Bool {
         let interval: Double = isVideo ? 1.0 : 0.25
         let needed: Double = isVideo ? 1.0 : 0.25

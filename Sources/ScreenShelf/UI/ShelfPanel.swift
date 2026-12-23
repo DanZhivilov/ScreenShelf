@@ -2,7 +2,7 @@ import AppKit
 import Observation
 import SwiftUI
 
-/// Плавающая панель: поверх всех окон и полноэкранных приложений, не забирает фокус.
+/// Floating panel: above all windows and full-screen apps, never takes focus.
 final class ShelfPanel: NSPanel {
     static func make() -> ShelfPanel {
         let panel = ShelfPanel(
@@ -21,17 +21,17 @@ final class ShelfPanel: NSPanel {
         panel.isReleasedWhenClosed = false
         panel.becomesKeyOnlyIfNeeded = true
         panel.animationBehavior = .none
-        // Принимать мышь везде, даже на полупрозрачном стекле.
+        // Accept the mouse everywhere, even on translucent glass.
         panel.ignoresMouseEvents = false
         return panel
     }
 
-    // Нужно для поля переименования.
+    // Needed for the rename field.
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 }
 
-/// Короткая плашка внизу полочки: «Текст скопирован», «Удалено — Вернуть».
+/// Short toast at the bottom of the shelf: "Text copied", "Moved to Trash" with Undo.
 struct ShelfToast: Identifiable {
     let id = UUID()
     let text: Phrase
@@ -53,7 +53,7 @@ final class ShelfController {
                 AppState.shared.hasNewScreens = false
             } else {
                 scheduleHide()
-                relayoutSoon() // сжаться, если под мышкой что-то удалили
+                relayoutSoon() // shrink if something under the mouse was deleted
             }
         }
     }
@@ -61,11 +61,11 @@ final class ShelfController {
         didSet { renamingID == nil ? scheduleHide() : cancelHide() }
     }
 
-    /// Состояние карточек хранится здесь, а не в @State
-    /// (макрос @State недоступен без полного Xcode).
+    /// Card state is stored here instead of @State
+    /// (the @State macro isn't available without full Xcode).
     var hoveringID: UUID?
-    /// Окна, пока открыты которые полочка не прячется (настройки, редакторы).
-    /// Набор, а не флаг: закрыли одно окно — остальные продолжают держать.
+    /// Windows that keep the shelf open (Settings, editors).
+    /// A set, not a flag: when one window closes, the others still hold the shelf.
     private var holders: Set<String> = [] {
         didSet { holders.isEmpty ? scheduleHide() : cancelHide() }
     }
@@ -78,12 +78,12 @@ final class ShelfController {
     }
     var draft = ""
     var thumbnails: [UUID: NSImage] = [:]
-    /// Поиск по всей истории: по имени, приложению и тексту на скрине.
+    /// Search the whole history: by name, app and text on the screenshot.
     var searching = false {
         didSet { searching ? cancelHide() : scheduleHide() }
     }
     var query = ""
-    /// Над полочкой тащат файлы — подсвечиваем край.
+    /// Files are being dragged over the shelf, so highlight the edge.
     var dropTargeted = false
 
     func beginSearch() {
@@ -95,7 +95,7 @@ final class ShelfController {
         query = ""
         relayoutSoon()
     }
-    /// Пока видна плашка — полочка не прячется (чтобы успеть нажать «Вернуть»).
+    /// The shelf doesn't hide while a toast is visible (leaves time to click Undo).
     var toast: ShelfToast? {
         didSet { toast == nil ? scheduleHide() : cancelHide() }
     }
@@ -108,7 +108,7 @@ final class ShelfController {
         if panel == nil { show() }
         AccessibilityNotification.Announcement(text.text).post()
         toastTask?.cancel()
-        // Кнопку («Вернуть») и «Делаю…» держим дольше, короткое «Скопировано» — не задерживаем.
+        // Toasts with a button or in progress stay longer, a short "Copied" doesn't linger.
         let seconds = actionTitle != nil || text.ru.hasSuffix("…") ? 5.0 : 2.5
         toastTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(seconds))
@@ -127,7 +127,7 @@ final class ShelfController {
         relayoutSoon()
     }
 
-    /// Не попадать в скриншоты и запись экрана (если включено в настройках).
+    /// Stay out of screenshots and screen recordings (if turned on in Settings).
     func applySharing() {
         panel?.sharingType = AppState.shared.hideFromCapture ? .none : .readOnly
     }
@@ -137,15 +137,15 @@ final class ShelfController {
 
     @ObservationIgnored private var tintView: NSView?
 
-    /// Цвет лежит под стеклом: блики и преломление остаются поверх него.
-    /// Родной tintColor не подходит — macOS делает его серым, пока окно неактивно,
-    /// а полочка фокус не забирает.
+    /// The color lies under the glass: highlights and refraction stay above it.
+    /// The native tintColor doesn't work here: macOS turns it gray while the window is inactive,
+    /// and the shelf never takes focus.
     func applyTint() {
         tintView?.layer?.backgroundColor = AppState.shared.shelfTintColor
             .map { NSColor($0).withAlphaComponent(0.55).cgColor }
     }
 
-    /// Куда окно едет (или уже приехало).
+    /// Where the window is moving (or already is).
     @ObservationIgnored private var currentTarget: NSRect?
     @ObservationIgnored private var hideTask: Task<Void, Never>?
 
@@ -161,9 +161,9 @@ final class ShelfController {
         }
     }
 
-    // MARK: Клавиатура (когда полочку открыли хоткеем, как Spotlight)
+    // MARK: Keyboard (when the shelf is opened with the hot key, like Spotlight)
 
-    /// Скрин, выбранный стрелками, — к нему прокручивается список.
+    /// The screenshot selected with arrow keys; the list scrolls to it.
     var keyboardFocusID: UUID?
     @ObservationIgnored private var keyMonitor: Any?
 
@@ -191,10 +191,10 @@ final class ShelfController {
         keyboardFocusID = nil
     }
 
-    /// nil — клавиша обработана полочкой; иначе событие идёт дальше (например, в поле ввода).
+    /// nil means the shelf handled the key; otherwise the event goes on (for example, to a text field).
     func handleKey(_ event: NSEvent) -> NSEvent? {
         guard let panel, panel.isKeyWindow, event.window === panel else { return event }
-        // Печатают в поле переименования или поиска — не мешаем.
+        // Typing in the rename or search field: don't interfere.
         if panel.firstResponder is NSText { return event }
         let state = AppState.shared
         let items = state.readyShelfItems
@@ -212,7 +212,7 @@ final class ShelfController {
             focus(max((index ?? items.count) - 1, 0))
         case 36, 76: // Enter
             if let index { state.open(items[index]) }
-        case 49: // Пробел — посмотреть поверх всех окон
+        case 49: // Space: view above all windows
             if let index, !items[index].isVideo {
                 FloatingShotController.shared.show(items[index].currentURL)
             } else if let index {
@@ -228,7 +228,7 @@ final class ShelfController {
         case 53: // Esc
             hide()
         default:
-            // По положению клавиш — чтобы работало и на русской раскладке.
+            // By key position, so it works on a Russian layout too.
             if command, event.keyCode == 3 { // F
                 beginSearch()
                 return nil
@@ -253,18 +253,18 @@ final class ShelfController {
         }
 
         let hosting = NSHostingView(rootView: ShelfView().environment(AppState.shared))
-        hosting.sizingOptions = [] // размер задаёт окно
+        hosting.sizingOptions = [] // the window sets the size
         let size = contentSize()
 
-        // Родной Liquid Glass: блики, край и подстройку под фон рисует система.
-        // Корень окна неподвижен, а container внутри него масштабируется при появлении.
+        // Native Liquid Glass: the system draws highlights, the edge and background adaptation.
+        // The window root stays still, and the container inside it scales on appearance.
         let root = NSView(frame: NSRect(origin: .zero, size: size))
         root.wantsLayer = true
         let container = NSView(frame: root.bounds)
         container.autoresizingMask = [.width, .height]
         root.addSubview(container)
-        // Стекло рисует и свою тень, но окно режет её прямоугольником — остаются тёмные уголки.
-        // Обрезаем по форме стекла, а тень снаружи даёт окно.
+        // Glass draws its own shadow, but the window clips it to a rectangle and leaves dark corners.
+        // Clip to the glass shape and let the window provide the outer shadow.
         container.wantsLayer = true
         container.layer?.cornerRadius = ShelfView.cornerRadius
         container.layer?.cornerCurve = .continuous
@@ -274,7 +274,7 @@ final class ShelfController {
         glass.autoresizingMask = [.width, .height]
         glass.contentView = hosting
         if #available(macOS 27.0, *) {
-            glass.effectIsInteractive = true // отклик стекла на мышь
+            glass.effectIsInteractive = true // glass response to the mouse
         }
         let tint = NSView(frame: container.bounds)
         tint.autoresizingMask = [.width, .height]
@@ -326,7 +326,7 @@ final class ShelfController {
         leaving?.animate(to: 0) {
             current.orderOut(nil)
             current.contentView = nil
-            _ = leaving // держим до конца анимации
+            _ = leaving // keep it until the animation ends
         }
     }
 
@@ -334,8 +334,8 @@ final class ShelfController {
 
     @ObservationIgnored private var resizeStart: (mouse: NSPoint, width: Double, height: Double)?
 
-    /// Изменение размера по положению мыши на экране:
-    /// окно прижато к правому нижнему углу, поэтому влево — шире, вверх — выше.
+    /// Resizing by the mouse position on screen:
+    /// the window sticks to the bottom right corner, so left is wider and up is taller.
     func dragResize() {
         let mouse = NSEvent.mouseLocation
         let state = AppState.shared
@@ -372,7 +372,7 @@ final class ShelfController {
         }
     }
 
-    /// Сразу, без анимации, — когда тянут за уголок.
+    /// Immediately, without animation, while the corner is being dragged.
     func relayoutNow() {
         relayout(animated: false)
     }
@@ -389,7 +389,7 @@ final class ShelfController {
     private func relayout(animated: Bool = true) {
         guard let panel, let current = currentTarget else { return }
         var size = contentSize()
-        // Под мышкой не сжимаемся: иначе карточки уезжают из-под курсора, когда удаляешь подряд.
+        // Don't shrink under the mouse, or cards would slip from the cursor when deleting several in a row.
         if animated, hovering { size.height = max(size.height, current.height) }
         let frame = targetFrame(size: size, screen: panel.screen ?? Self.cursorScreen())
         guard frame != current || !animated else { return }

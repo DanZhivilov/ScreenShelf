@@ -99,7 +99,7 @@ struct SettingsView: View {
                 }
             case .general:
                 Section {
-                    // Подпись на обоих языках — чтобы переключатель нашёл любой.
+                    // Label in both languages, so anyone can find the switch.
                     Picker("Язык / Language", selection: $state.language) {
                         ForEach(AppLanguage.allCases) { language in
                             Text(language.title).tag(language)
@@ -235,7 +235,7 @@ private struct TintSwatch: View {
 }
 
 
-/// Радужный кружок: открывает цветовое колесо. Если выбран свой цвет — он в центре.
+/// Rainbow circle that opens the color wheel. A custom color shows in its center.
 private struct CustomColorButton: View {
     let color: Color
     let selected: Bool

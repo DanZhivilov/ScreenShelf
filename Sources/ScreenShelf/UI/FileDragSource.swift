@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Зона карточки: клик — выделить, двойной клик — открыть, перетаскивание — несколько файлов сразу.
+/// Card area: click selects, double-click opens, dragging takes several files at once.
 struct FileDragSource: NSViewRepresentable {
     var urls: () -> [URL]
     var onClick: (_ clickCount: Int) -> Void
@@ -66,7 +66,7 @@ final class DragSourceView: NSView, NSDraggingSource {
 
     func draggingSession(_ session: NSDraggingSession,
                          sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
-        // Копируем, а не перемещаем: скрин остаётся в папке.
+        // Copy instead of move: the screenshot stays in its folder.
         context == .outsideApplication ? .copy : []
     }
 }

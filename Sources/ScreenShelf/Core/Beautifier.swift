@@ -3,7 +3,7 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-/// Стиль фона для «красивого скрина».
+/// Background style for a styled screenshot.
 enum BeautyStyle: String, CaseIterable, Identifiable, Sendable, Codable {
     case sunset = "Закат"
     case ocean = "Океан"
@@ -12,7 +12,7 @@ enum BeautyStyle: String, CaseIterable, Identifiable, Sendable, Codable {
 
     var id: String { rawValue }
 
-    /// Для показа. rawValue сохраняется в файлы — его не меняем.
+    /// For display. rawValue is saved to files and must not change.
     var title: String {
         switch self {
         case .sunset: tr("Закат", "Sunset")
@@ -22,7 +22,7 @@ enum BeautyStyle: String, CaseIterable, Identifiable, Sendable, Codable {
         }
     }
 
-    /// Цвета градиента (sRGB 0…1): от левого верхнего угла к правому нижнему.
+    /// Gradient colors (sRGB 0…1), from the top left to the bottom right.
     var colors: [(Double, Double, Double)] {
         switch self {
         case .sunset: [(1.00, 0.55, 0.40), (0.93, 0.30, 0.62), (0.55, 0.32, 0.90)]
@@ -33,22 +33,22 @@ enum BeautyStyle: String, CaseIterable, Identifiable, Sendable, Codable {
     }
 }
 
-/// Кладёт скрин на градиентный фон со скруглением и тенью — готово для соцсетей.
-/// Работает целиком на Маке через CoreGraphics, без сети.
+/// Places a screenshot on a gradient background with rounded corners and a shadow, ready for social media.
+/// Runs entirely on the Mac with CoreGraphics, no network.
 enum Beautifier {
     enum Failure: Error { case read, draw, write }
 
-    /// Отступ вокруг скрина (в пикселях).
+    /// Padding around the screenshot (in pixels).
     static func padding(for size: CGSize) -> CGFloat {
         (max(size.width, size.height) * 0.08).rounded()
     }
 
-    /// Радиус скругления скрина (в пикселях).
+    /// Corner radius of the screenshot (in pixels).
     static func radius(for size: CGSize) -> CGFloat {
         max(10, min(size.width, size.height) * 0.025)
     }
 
-    /// Картинка на фоне: тот же размер скрина + отступы со всех сторон.
+    /// Image on a background: the original size plus padding on every side.
     static func compose(_ image: CGImage, style: BeautyStyle) -> CGImage? {
         let size = CGSize(width: image.width, height: image.height)
         let padding = padding(for: size)
@@ -63,7 +63,7 @@ enum Beautifier {
               )
         else { return nil }
 
-        // Фон: от левого верхнего угла к правому нижнему (в CG ось Y вверх).
+        // Background: top left to bottom right (in CG the Y axis points up).
         let colors = style.colors.map { CGColor(srgbRed: $0.0, green: $0.1, blue: $0.2, alpha: 1) }
         guard let gradient = CGGradient(colorsSpace: space, colors: colors as CFArray, locations: nil)
         else { return nil }
@@ -77,7 +77,7 @@ enum Beautifier {
         let rect = CGRect(x: padding, y: padding, width: size.width, height: size.height)
         let shape = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
 
-        // Тень под скрином.
+        // Shadow under the screenshot.
         context.saveGState()
         context.setShadow(
             offset: CGSize(width: 0, height: -padding * 0.12),
@@ -89,7 +89,7 @@ enum Beautifier {
         context.fillPath()
         context.restoreGState()
 
-        // Сам скрин со скруглёнными углами.
+        // The screenshot itself with rounded corners.
         context.saveGState()
         context.addPath(shape)
         context.clip()
@@ -99,7 +99,7 @@ enum Beautifier {
         return context.makeImage()
     }
 
-    /// Создаёт рядом с исходником файл `<имя>-красиво.png` (`-styled.png`) и возвращает его адрес.
+    /// Creates `<name>-styled.png` (`-красиво.png` in Russian) next to the source and returns its URL.
     static func render(_ source: URL, style: BeautyStyle) throws -> URL {
         guard let imageSource = CGImageSourceCreateWithURL(source as CFURL, nil),
               let image = CGImageSourceCreateImageAtIndex(imageSource, 0, nil)
@@ -114,7 +114,7 @@ enum Beautifier {
             destinationURL as CFURL, UTType.png.identifier as CFString, 1, nil
         ) else { throw Failure.write }
 
-        // Сохраняем плотность пикселей (Retina 144 dpi), чтобы картинка открывалась в своём размере.
+        // Keep the pixel density (Retina 144 dpi) so the image opens at its real size.
         var properties: [CFString: Any] = [:]
         if let sourceProps = CGImageSourceCopyPropertiesAtIndex(imageSource, 0, nil) as? [CFString: Any] {
             if let dpi = sourceProps[kCGImagePropertyDPIWidth] { properties[kCGImagePropertyDPIWidth] = dpi }

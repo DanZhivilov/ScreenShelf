@@ -17,7 +17,7 @@ struct HistoryStore {
         return (try? decoder.decode([HistoryItem].self, from: data)) ?? []
     }
 
-    /// Последние `limit` обычных скринов + все закреплённые (их лимит не вытесняет).
+    /// The last `limit` regular screenshots plus all pinned ones (which the limit never pushes out).
     static func trimmed(_ items: [HistoryItem]) -> [HistoryItem] {
         var unpinned = 0
         return items.filter { item in

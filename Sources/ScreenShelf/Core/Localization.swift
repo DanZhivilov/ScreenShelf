@@ -1,15 +1,15 @@
 import Foundation
 import os
 
-/// Язык интерфейса. Сам выбор хранится в AppState.language (@Observable) —
-/// поэтому всё, что читает `tr` или `Phrase.text`, перерисовывается сразу после переключения.
+/// Interface language. The choice itself is stored in AppState.language (@Observable),
+/// so everything that reads `tr` or `Phrase.text` redraws right after a switch.
 enum AppLanguage: String, CaseIterable, Identifiable, Sendable {
     case russian = "ru"
     case english = "en"
 
     var id: String { rawValue }
 
-    /// Название на самом этом языке — одинаковое при любом интерфейсе.
+    /// The name in the language itself, the same in any interface.
     var title: String {
         switch self {
         case .russian: "Русский"
@@ -19,7 +19,7 @@ enum AppLanguage: String, CaseIterable, Identifiable, Sendable {
 
     var other: AppLanguage { self == .russian ? .english : .russian }
 
-    /// Какой язык ставить при запуске: сохранённый → русский тем, кто обновился со старой версии → язык системы.
+    /// Language at launch: saved → Russian for upgrades from the Russian-only version → system language.
     static func initial(saved: String?, isUpgrade: Bool, systemLanguage: String?) -> AppLanguage {
         if let saved = saved.flatMap(AppLanguage.init(rawValue:)) { return saved }
         if isUpgrade { return .russian }
@@ -27,19 +27,19 @@ enum AppLanguage: String, CaseIterable, Identifiable, Sendable {
             ? .russian : .english
     }
 
-    /// Копия выбора для фоновых задач (имена файлов). Меняет её только AppState.
+    /// A copy of the choice for background tasks (file names). Only AppState changes it.
     private static let mirror = OSAllocatedUnfairLock(initialState: AppLanguage.russian)
     static func updateMirror(_ language: AppLanguage) { mirror.withLock { $0 = language } }
 
-    /// Текущий язык. На главном потоке читает AppState, чтобы SwiftUI заметил зависимость.
+    /// Current language. On the main thread it reads AppState so SwiftUI tracks the dependency.
     static var current: AppLanguage {
         guard Thread.isMainThread else { return mirror.withLock { $0 } }
         return MainActor.assumeIsolated { AppState.shared.language }
     }
 }
 
-/// Одна фраза на двух языках. Хранить нужно её, а не готовую строку, если текст
-/// остаётся на экране (плашка, ошибка, заголовок окна) и может пережить смену языка.
+/// One phrase in two languages. Store this instead of a plain string when the text
+/// stays on screen (toast, error, window title) and may outlive a language switch.
 struct Phrase: Equatable, Sendable {
     let ru: String
     let en: String
@@ -49,7 +49,7 @@ struct Phrase: Equatable, Sendable {
         self.en = en
     }
 
-    /// Одинаково на обоих языках: имя файла, текст системной ошибки.
+    /// Same in both languages: a file name or a system error message.
     init(verbatim text: String) {
         self.init(text, text)
     }
@@ -58,7 +58,7 @@ struct Phrase: Equatable, Sendable {
 
     var text: String { text(in: .current) }
 
-    /// Число со словом: 1 скрин, 2 скрина, 5 скринов / 1 screenshot, 2 screenshots.
+    /// A number with a noun in the right plural form: 1 screenshot, 2 screenshots (Russian has three forms).
     static func count(_ n: Int, ru: (one: String, few: String, many: String),
                       en: (one: String, other: String)) -> Phrase {
         let mod10 = abs(n) % 10, mod100 = abs(n) % 100
@@ -78,12 +78,12 @@ struct Phrase: Equatable, Sendable {
     }
 }
 
-/// Ошибка с текстом для человека на обоих языках.
+/// An error with a human-readable text in both languages.
 protocol PhraseError: Error {
     var phrase: Phrase { get }
 }
 
-/// Строка интерфейса на текущем языке: tr("Готово", "Done").
+/// Interface string in the current language: tr("Готово", "Done").
 func tr(_ ru: String, _ en: String) -> String {
     Phrase(ru, en).text
 }

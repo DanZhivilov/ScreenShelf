@@ -15,7 +15,7 @@ struct ShelfCard: View {
     private var selectable: Bool { !processing && !item.failed }
     private var showsActions: Bool { hovering && !renaming && selectable }
 
-    /// Что VoiceOver скажет о карточке.
+    /// What VoiceOver says about the card.
     private var spokenTitle: String {
         if processing { return tr("Новый скрин, даю имя", "New screenshot, naming") }
         if item.failed { return tr("Не удалось обработать: \(item.displayName)", "Couldn’t process: \(item.displayName)") }
@@ -31,7 +31,7 @@ struct ShelfCard: View {
             preview
                 .overlay {
                     if selectable && !renaming {
-                        // Клик по картинке — выделить, двойной — открыть, тянуть — перетащить.
+                        // Click the image to select, double-click to open, drag to drop elsewhere.
                         FileDragSource(
                             urls: { state.dragURLs(for: item) },
                             onClick: { clicks in
@@ -76,7 +76,7 @@ struct ShelfCard: View {
                                 .font(.system(size: 9))
                                 .accessibilityLabel(tr("Закреплён наверху", "Pinned to top"))
                         }
-                        // При наведении место времени занимают кнопки, а имя остаётся целым.
+                        // On hover, buttons take the place of the time and the name stays whole.
                         if showsActions {
                             if state.showCategoryBadge { Text(item.category.title) }
                         } else {
@@ -94,7 +94,7 @@ struct ShelfCard: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .overlay {
                 if selectable && !renaming {
-                    // Клик по имени — переименовать (как в Finder), двойной — открыть, тянуть — перетащить.
+                    // Click the name to rename (as in Finder), double-click to open, drag to drop elsewhere.
                     FileDragSource(
                         urls: { state.dragURLs(for: item) },
                         onClick: { clicks in
@@ -124,7 +124,7 @@ struct ShelfCard: View {
                 .fill(selected ? Color.accentColor.opacity(0.2) : Color.primary.opacity(hovering ? 0.07 : 0))
         )
         .contentShape(Rectangle())
-        // Мышь ловят слои AppKit, которых VoiceOver не видит, — описываем карточку сами.
+        // The mouse is handled by AppKit layers VoiceOver can't see, so describe the card ourselves.
         .accessibilityElement(children: renaming || item.failed ? .contain : .ignore)
         .accessibilityLabel(spokenTitle)
         .accessibilityValue(selectable ? RelativeTime.string(for: item.date) : "")

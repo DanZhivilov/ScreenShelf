@@ -3,8 +3,8 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-/// Запись экрана → лёгкий зацикленный GIF рядом с ней (для Telegram, Notion, README).
-/// Ограничения держат файл и память маленькими: первые 15 секунд, 10 кадров в секунду, ширина до 540 px.
+/// Screen recording → lightweight looping GIF next to it (for Telegram, Notion, README).
+/// Limits keep the file and memory small: first 15 seconds, 10 fps, up to 540 px wide.
 enum GIFMaker {
     enum Failure: Error { case read, write }
 
@@ -12,7 +12,7 @@ enum GIFMaker {
     static let maxSeconds = 15.0
     static let maxWidth: CGFloat = 540
 
-    /// Возвращает адрес GIF и была ли запись длиннее предела (тогда взято только начало).
+    /// Returns the GIF URL and whether the recording was over the limit (only the beginning is used then).
     static func make(from url: URL) async throws -> (url: URL, trimmed: Bool) {
         let asset = AVURLAsset(url: url)
         let duration = try await asset.load(.duration).seconds
@@ -44,7 +44,7 @@ enum GIFMaker {
         var last: CGImage?
         for index in 0..<count {
             let time = CMTime(seconds: Double(index) / fps, preferredTimescale: 600)
-            // Кадр не прочитался — повторяем прошлый, чтобы число кадров совпало.
+            // The frame couldn't be read: repeat the previous one to keep the frame count.
             let frame = (try? await generator.image(at: time).image) ?? last
             guard let frame else { continue }
             CGImageDestinationAddImage(destination, frame, frameProperties as CFDictionary)

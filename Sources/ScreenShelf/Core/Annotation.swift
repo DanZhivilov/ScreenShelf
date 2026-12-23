@@ -1,7 +1,7 @@
 import AppKit
 import CoreGraphics
 
-/// Инструменты редактора.
+/// Editor tools.
 enum EditorTool: String, CaseIterable, Identifiable {
     case select, blur, arrow, rect, pen, text, crop
 
@@ -31,7 +31,7 @@ enum EditorTool: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Клавиша без модификаторов.
+    /// Key without modifiers.
     var key: Character {
         switch self {
         case .select: return "v"
@@ -44,7 +44,7 @@ enum EditorTool: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Положение той же клавиши на клавиатуре — для русской и других нелатинских раскладок.
+    /// Physical position of the same key, for Russian and other non-Latin layouts.
     var keyCode: UInt16 {
         switch self {
         case .select: return 9
@@ -58,7 +58,7 @@ enum EditorTool: String, CaseIterable, Identifiable {
     }
 }
 
-/// Как скрывать область.
+/// How to hide an area.
 enum BlurKind: String, CaseIterable, Identifiable, Codable {
     case blur, pixelate
 
@@ -72,7 +72,7 @@ enum BlurKind: String, CaseIterable, Identifiable, Codable {
     }
 }
 
-/// Цвета для стрелок, рамок, карандаша и текста.
+/// Colors for arrows, frames, pencil and text.
 enum InkColor: String, CaseIterable, Identifiable, Codable {
     case red, orange, yellow, green, blue, white, black
 
@@ -107,13 +107,13 @@ enum InkColor: String, CaseIterable, Identifiable, Codable {
     }
 }
 
-/// Толщина линии (и размер текста).
+/// Line width (and text size).
 enum InkWidth: Int, CaseIterable, Identifiable {
     case thin = 1, medium, thick
 
     var id: Int { rawValue }
 
-    /// Толщина линии во сколько «единиц» картинки (см. EditorModel.unit).
+    /// Line width in image "units" (see EditorModel.unit).
     var factor: CGFloat {
         switch self {
         case .thin: return 2.5
@@ -122,7 +122,7 @@ enum InkWidth: Int, CaseIterable, Identifiable {
         }
     }
 
-    /// Размер текста в «единицах» картинки.
+    /// Text size in image "units".
     var textFactor: CGFloat {
         switch self {
         case .thin: return 18
@@ -131,7 +131,7 @@ enum InkWidth: Int, CaseIterable, Identifiable {
         }
     }
 
-    /// Размер точки-образца на панели.
+    /// Size of the sample dot in the toolbar.
     var dot: CGFloat {
         switch self {
         case .thin: return 5
@@ -149,22 +149,22 @@ enum InkWidth: Int, CaseIterable, Identifiable {
     }
 }
 
-/// Одна правка. Координаты — пиксели картинки, начало в левом верхнем углу.
+/// A single edit. Coordinates are image pixels with the origin at the top left.
 struct Annotation: Identifiable, Codable {
     enum Shape: Codable {
-        /// Область, сила 0…1.
+        /// Area and strength 0…1.
         case blur(CGRect, BlurKind, Double)
         case arrow(CGPoint, CGPoint)
         case pen([CGPoint])
         case rect(CGRect)
-        /// Левый верхний угол текста и сам текст.
+        /// Top-left corner of the text and the text itself.
         case text(CGPoint, String)
     }
 
     var id = UUID()
     var shape: Shape
     var ink: InkColor
-    /// Толщина линии, а для текста — размер шрифта (в пикселях картинки).
+    /// Line width, or font size for text (in image pixels).
     var width: CGFloat
 
     var color: CGColor { ink.cgColor }
@@ -179,7 +179,7 @@ struct Annotation: Identifiable, Codable {
         return false
     }
 
-    /// Занимаемая область (для рамки выделения).
+    /// Occupied area (for the selection frame).
     var bounds: CGRect {
         switch shape {
         case let .blur(rect, _, _):
@@ -207,14 +207,14 @@ struct Annotation: Identifiable, Codable {
         }
     }
 
-    /// Попал ли клик в правку. tolerance — запас в пикселях картинки.
+    /// Whether a click hits the edit. tolerance is the margin in image pixels.
     func hitTest(_ point: CGPoint, tolerance: CGFloat) -> Bool {
         let reach = tolerance + width / 2
         switch shape {
         case let .blur(rect, _, _):
             return rect.standardized.insetBy(dx: -tolerance, dy: -tolerance).contains(point)
         case let .rect(raw):
-            // Рамку берём за край — то, что внутри, остаётся кликабельным.
+            // Frames are grabbed by the edge, whatever is inside stays clickable.
             let rect = raw.standardized
             let outer = rect.insetBy(dx: -reach, dy: -reach)
             let inner = rect.insetBy(dx: reach, dy: reach)
@@ -233,7 +233,7 @@ struct Annotation: Identifiable, Codable {
         }
     }
 
-    /// Расстояние от точки до отрезка.
+    /// Distance from a point to a segment.
     static func distance(from point: CGPoint, to start: CGPoint, _ end: CGPoint) -> CGFloat {
         let dx = end.x - start.x
         let dy = end.y - start.y
@@ -245,7 +245,7 @@ struct Annotation: Identifiable, Codable {
 }
 
 extension Annotation.Shape {
-    /// Та же правка, сдвинутая на delta.
+    /// The same edit moved by delta.
     func offset(by delta: CGVector) -> Annotation.Shape {
         func move(_ point: CGPoint) -> CGPoint {
             CGPoint(x: point.x + delta.dx, y: point.y + delta.dy)
@@ -265,9 +265,9 @@ extension Annotation.Shape {
     }
 }
 
-/// Рисует правки. Контекст — в пикселях картинки, ось Y вниз.
+/// Draws edits. The context uses image pixels with the Y axis pointing down.
 enum AnnotationPainter {
-    /// Шрифт подписей: SF Rounded, жирный.
+    /// Label font: SF Rounded, bold.
     static func font(size: CGFloat) -> NSFont {
         let base = NSFont.systemFont(ofSize: size, weight: .bold)
         if let rounded = base.fontDescriptor.withDesign(.rounded),
@@ -290,8 +290,8 @@ enum AnnotationPainter {
         return CGSize(width: ceil(size.width), height: ceil(size.height))
     }
 
-    /// shadowScale — сколько точек экрана в одном пикселе картинки
-    /// (тени в Quartz не масштабируются вместе с контекстом).
+    /// shadowScale is the number of screen points per image pixel
+    /// (Quartz shadows don't scale with the context).
     static func draw(_ annotation: Annotation, in context: CGContext, shadowScale: CGFloat) {
         context.saveGState()
         defer { context.restoreGState() }
@@ -302,7 +302,7 @@ enum AnnotationPainter {
         context.setLineWidth(width)
         context.setLineCap(.round)
         context.setLineJoin(.round)
-        // Мягкая тень вокруг — видно и на светлом, и на тёмном.
+        // Soft shadow around the shape, visible on both light and dark backgrounds.
         let shadowBlur = annotation.isText ? width * 0.18 : width * 1.1
         context.setShadow(offset: .zero, blur: shadowBlur * shadowScale, color: CGColor(gray: 0, alpha: 0.32))
 
@@ -342,7 +342,7 @@ enum AnnotationPainter {
         let head = min(width * 4.2 + 4, length * 0.7)
         let halfBase = head * 0.58
 
-        // Линия заканчивается внутри наконечника, чтобы не торчала из острия.
+        // The line ends inside the arrowhead so it doesn't stick out of the tip.
         let shaftEnd = CGPoint(x: to.x - ux * head * 0.7, y: to.y - uy * head * 0.7)
         let shaft = CGMutablePath()
         shaft.move(to: from)
@@ -357,7 +357,7 @@ enum AnnotationPainter {
         tip.addLine(to: right)
         tip.closeSubpath()
 
-        // Линия и наконечник — одним слоем, чтобы тень не двоилась.
+        // Line and arrowhead share one layer so the shadow isn't doubled.
         context.beginTransparencyLayer(auxiliaryInfo: nil)
         context.addPath(shaft)
         context.strokePath()
@@ -367,7 +367,7 @@ enum AnnotationPainter {
         context.endTransparencyLayer()
     }
 
-    /// Плавная линия через точки (середины отрезков + квадратичные кривые).
+    /// Smooth line through the points (segment midpoints + quadratic curves).
     static func smoothPath(_ points: [CGPoint]) -> CGPath {
         let path = CGMutablePath()
         guard let first = points.first else { return path }
@@ -390,7 +390,7 @@ enum AnnotationPainter {
         return path
     }
 
-    /// Рамка выделения для размытия, пока тянешь мышь.
+    /// Selection frame for a blur while the mouse is dragging.
     static func drawMarquee(_ raw: CGRect, scale: CGFloat, in context: CGContext) {
         let rect = raw.standardized
         guard scale > 0 else { return }
@@ -406,7 +406,7 @@ enum AnnotationPainter {
         context.stroke(rect)
     }
 
-    /// Готовый кусочек размытия. Контекст с осью Y вниз — картинку переворачиваем.
+    /// A rendered blur patch. The context has the Y axis pointing down, so the image is flipped.
     static func drawPatch(_ image: CGImage, at rect: CGRect, in context: CGContext) {
         context.saveGState()
         defer { context.restoreGState() }
@@ -415,7 +415,7 @@ enum AnnotationPainter {
         context.draw(image, in: CGRect(origin: .zero, size: rect.size))
     }
 
-    /// Рамка вокруг выбранной правки.
+    /// Frame around the selected edit.
     static func drawSelection(_ bounds: CGRect, color: CGColor, scale: CGFloat, in context: CGContext) {
         guard scale > 0 else { return }
         let rect = bounds.insetBy(dx: -5 / scale, dy: -5 / scale)
@@ -433,7 +433,7 @@ enum AnnotationPainter {
         context.strokePath()
     }
 
-    /// Обрезка: затемнение вокруг, сетка третей, уголки-ручки.
+    /// Crop: dimmed surroundings, thirds grid, corner handles.
     static func drawCropOverlay(_ raw: CGRect, bounds: CGRect, scale: CGFloat, in context: CGContext) {
         guard scale > 0 else { return }
         let rect = raw.standardized

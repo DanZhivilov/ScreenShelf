@@ -18,7 +18,7 @@ enum HistoryFilter: CaseIterable, Identifiable {
     }
 }
 
-/// Состояние окна «История». Превью живут только пока окно открыто.
+/// State of the History window. Previews live only while the window is open.
 @MainActor
 @Observable
 final class HistoryBrowser {
@@ -28,7 +28,7 @@ final class HistoryBrowser {
     var filter: HistoryFilter = .all
     var thumbnails: [UUID: NSImage] = [:]
 
-    /// Окно закрыли — отпускаем превью и сбрасываем поиск.
+    /// Window closed: release previews and reset the search.
     func reset() {
         thumbnails = [:]
         query = ""
@@ -36,7 +36,7 @@ final class HistoryBrowser {
     }
 }
 
-/// Все скрины сеткой: поиск по имени, приложению и тексту, фильтры, перетаскивание и действия.
+/// All screenshots in a grid: search by name, app and text, filters, dragging and actions.
 struct HistoryView: View {
     @Environment(AppState.self) private var state
     @FocusState private var searchFocused: Bool
@@ -98,7 +98,7 @@ struct HistoryView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .frame(minWidth: 760, minHeight: 420)
         .background {
-            // ⌘F — сразу к поиску.
+            // ⌘F goes straight to search.
             Button("") { searchFocused = true }
                 .keyboardShortcut("f", modifiers: .command)
                 .opacity(0)
@@ -131,7 +131,7 @@ private struct HistoryTile: View {
 
     @Environment(AppState.self) private var state
 
-    /// Приложение — только если его ещё нет в названии.
+    /// The app, only if the title doesn't already contain it.
     private var appName: String? {
         guard let app = item.app, !item.title.localizedStandardContains(app) else { return nil }
         return app.capitalized
@@ -143,7 +143,7 @@ private struct HistoryTile: View {
                 .padding(.bottom, 5)
                 .overlay {
                     if !item.failed {
-                        // Двойной клик — открыть, тянуть — перетащить в любое приложение.
+                        // Double-click opens, dragging drops into any app.
                         FileDragSource(
                             urls: { [item.currentURL] },
                             onClick: { clicks in
@@ -235,7 +235,7 @@ private struct HistoryTile: View {
         )
     }
 
-    /// Превью чётче, чем на полочке (плитка крупнее), но всё равно уменьшенное — без полной картинки в памяти.
+    /// Sharper preview than on the shelf (bigger tile), still downscaled, never the full image in memory.
     private static func loadThumbnail(_ item: HistoryItem) async -> NSImage? {
         if item.isVideo {
             return await Thumbnailer.thumbnail(for: item)

@@ -1,7 +1,7 @@
 import Foundation
 
-/// Подробный журнал для отладки. Пишется только в сборке разработчика
-/// (с исходниками), у друзей выключен. Размер ограничен ~1 МБ.
+/// Detailed debug log. Written only by local developer builds,
+/// always off in released versions. Limited to about 1 MB.
 enum DebugLog {
     private static let queue = DispatchQueue(label: "debuglog")
     private static let formatter = ISO8601DateFormatter()
@@ -19,7 +19,7 @@ enum DebugLog {
         return support.appendingPathComponent("debug.log")
     }()
 
-    /// Обрезает журнал, если он разросся: оставляет последние записи.
+    /// Trims the log when it grows too big, keeping the latest entries.
     static func trimIfNeeded() {
         guard enabled else { return }
         queue.async {

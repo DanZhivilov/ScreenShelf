@@ -16,11 +16,11 @@ private final class ResumeOnce: @unchecked Sendable {
 }
 
 enum OCRService {
-    /// Распознаёт текст один раз, с низким приоритетом и таймаутом.
-    /// Прогрев: macOS загружает модели распознавания при первом запросе.
-    /// Делаем это при запуске, чтобы первый скрин не ждал.
+    /// Warm-up for the very first launch: macOS prepares the recognition models once per user,
+    /// which can take longer than the timeout below. Done during the welcome window,
+    /// so the first screenshot already gets a real name.
     static func warmUp() {
-        DispatchQueue.global(qos: .background).async {
+        DispatchQueue.global(qos: .userInitiated).async {
             let width = 320, height = 80
             guard let context = CGContext(
                 data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
@@ -35,15 +35,16 @@ enum OCRService {
         }
     }
 
+    /// Recognizes text once, with low priority and a timeout.
     static func recognize(url: URL, timeout: TimeInterval = 45) async -> [OCRLine] {
-        // 1600 px хватает для имени файла, а работы меньше в полтора раза.
+        // 1600 px is enough for a file name and takes a third less work.
         guard let image = Thumbnailer.cgImage(url: url, maxPixelSize: 1600) else { return [] }
         return await withCheckedContinuation { continuation in
             let once = ResumeOnce()
-            // .background — энергоэффективные ядра M-чипа: без нагрева и вентиляторов.
+            // .background uses the efficiency cores: no heat, no fans.
             DispatchQueue.global(qos: .background).async {
                 let started = Date()
-                // Временные объекты распознавания освобождаются сразу после скрина.
+                // Temporary recognition objects are released right after the screenshot.
                 let lines = autoreleasepool { perform(on: image) }
                 DebugLog.write("ocr took \(String(format: "%.1f", Date().timeIntervalSince(started)))s")
                 once { continuation.resume(returning: lines) }
@@ -62,7 +63,7 @@ enum OCRService {
         request.recognitionLevel = .accurate
         request.recognitionLanguages = ["ru-RU", "en-US"]
         request.usesLanguageCorrection = true
-        // Мелкий текст на имя не влияет — пропускаем его, это быстрее.
+        // Small text doesn't affect the name, so skip it for speed.
         request.minimumTextHeight = 0.008
         let handler = VNImageRequestHandler(cgImage: image, options: [:])
         do {
@@ -79,15 +80,15 @@ enum OCRService {
     }
 }
 
-/// Весь текст со скрина и найденные ссылки (из текста и QR-кодов).
+/// All text from the screenshot and the links found (in text and QR codes).
 struct ScreenText: Sendable {
     var text: String
     var links: [URL]
 }
 
 extension OCRService {
-    /// Полное распознавание по запросу человека («Скопировать текст», «Ссылка или QR»):
-    /// мелкий текст тоже, плюс QR-коды. Всё на Маке, без сети.
+    /// Full recognition on user request ("Copy Text", "Open Link or QR Code"):
+    /// includes small text and QR codes. All on the Mac, no network.
     static func extract(url: URL) async -> ScreenText {
         guard let image = Thumbnailer.cgImage(url: url, maxPixelSize: 3000) else {
             return ScreenText(text: "", links: [])
@@ -117,7 +118,7 @@ extension OCRService {
                           !links.contains(url) else { return }
                     links.append(url)
                 }
-                // Сначала QR-коды — это точно ссылка, которую хотели показать.
+                // QR codes first: that is surely the link someone wanted to show.
                 for barcode in barcodeRequest.results ?? [] {
                     if let payload = barcode.payloadStringValue {
                         add(URL(string: payload.trimmingCharacters(in: .whitespacesAndNewlines)))

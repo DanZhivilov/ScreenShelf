@@ -1,9 +1,9 @@
 import AppKit
 import CoreGraphics
 
-/// Открыто ли приложение на весь экран (видео, презентация, игра).
-/// Проверяется один раз в момент скрина — без опроса. Нужны только размеры окон,
-/// их macOS отдаёт без разрешения «Запись экрана».
+/// Whether an app is in full screen (video, presentation, game).
+/// Checked once when a screenshot is taken, no polling. Only window sizes are needed,
+/// and macOS provides them without the Screen Recording permission.
 enum FullScreenDetector {
     static func isFullScreen(bundleID: String?) -> Bool {
         guard let bundleID,

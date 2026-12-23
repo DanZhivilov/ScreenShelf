@@ -2,8 +2,8 @@ import AppKit
 import Foundation
 import PDFKit
 
-/// Собирает скрины в один PDF: по странице на скрин, в исходном размере.
-/// Кадры читаются по одному, чтобы не держать все картинки в памяти сразу.
+/// Combines screenshots into one PDF: one page per screenshot, original size.
+/// Images are read one at a time to avoid holding them all in memory.
 enum PDFExporter {
     enum Failure: Error { case read, write }
 

@@ -20,9 +20,9 @@ final class AppState {
         static let language = "language"
     }
 
-    // MARK: Язык
+    // MARK: Language
 
-    /// Язык интерфейса. Меняется сразу: SwiftUI перерисует всё сам, заголовки окон обновит WindowManager.
+    /// Interface language. Applies instantly: SwiftUI redraws itself, WindowManager updates window titles.
     var language: AppLanguage {
         didSet {
             guard language != oldValue else { return }
@@ -32,7 +32,7 @@ final class AppState {
         }
     }
 
-    /// Свой цвет из палитры.
+    /// Custom color from the palette.
     var customTint: Color {
         didSet {
             if let rgb = NSColor(customTint).usingColorSpace(.sRGB) {
@@ -50,12 +50,12 @@ final class AppState {
         }
     }
 
-    /// Итоговый цвет полочки (nil — без цвета).
+    /// Final shelf color (nil means no tint).
     var shelfTintColor: Color? {
         shelfTint == .custom ? customTint : shelfTint.color
     }
 
-    // MARK: Вид полочки
+    // MARK: Shelf appearance
 
     var shelfTint: ShelfTint {
         didSet {
@@ -64,7 +64,7 @@ final class AppState {
             previewShelf()
         }
     }
-    /// 1 — чистое стекло, 0 — непрозрачно.
+    /// 1 is clear glass, 0 is opaque.
     var shelfTransparency: Double {
         didSet {
             UserDefaults.standard.set(shelfTransparency, forKey: Keys.shelfTransparency)
@@ -72,7 +72,7 @@ final class AppState {
         }
     }
 
-    /// Пока открыты настройки — показываем полочку, чтобы было видно изменения.
+    /// While Settings is open, keep the shelf visible so changes can be seen.
     func previewShelf() {
         guard shelf.holdOpen else { return }
         if !shelf.isVisible {
@@ -80,11 +80,11 @@ final class AppState {
         }
     }
 
-    // MARK: Размер полочки
+    // MARK: Shelf size
 
     static let shelfWidthRange: ClosedRange<Double> = 280...440
     static let defaultShelfWidth: Double = 340
-    /// Высота списка: от 2 до 8 карточек.
+    /// List height: 2 to 8 cards.
     static var shelfListHeightRange: ClosedRange<Double> {
         ShelfView.listHeight(forCards: 2)...ShelfView.listHeight(forCards: 8)
     }
@@ -123,10 +123,10 @@ final class AppState {
         }
     }
 
-    /// Папка, куда macOS сохраняет скриншоты (меняется в ⌘⇧5 → Параметры).
+    /// The folder where macOS saves screenshots (changed in ⌘⇧5 → Options).
     var watchedFolder: URL = ScreencaptureSettings.currentFolder()
     var history: [HistoryItem] = []
-    /// Пришли скрины, которые ты ещё не смотрел (точка на значке).
+    /// There are screenshots the user hasn't seen yet (dot on the icon).
     var hasNewScreens = false
     var showNewDot: Bool = UserDefaults.standard.object(forKey: "showNewDot") as? Bool ?? true {
         didSet { UserDefaults.standard.set(showNewDot, forKey: "showNewDot") }
@@ -137,18 +137,18 @@ final class AppState {
             previewShelf()
         }
     }
-    /// Сколько скринов ScreenShelf уже назвал и разложил (для статистики).
+    /// How many screenshots ScreenShelf has named so far (for statistics).
     var namedCount: Int = UserDefaults.standard.integer(forKey: "namedCount") {
         didSet { UserDefaults.standard.set(namedCount, forKey: "namedCount") }
     }
-    /// Через сколько дней убирать незакреплённые скрины в архив (0 — никогда).
+    /// Days before unpinned screenshots move to the archive (0 means never).
     var archiveAfterDays: Int = UserDefaults.standard.integer(forKey: "archiveAfterDays") {
         didSet {
             UserDefaults.standard.set(archiveAfterDays, forKey: "archiveAfterDays")
             startArchiveChecks()
         }
     }
-    /// Глобальный ⌥⇧C — скопировать последний скрин, не открывая полочку.
+    /// Global ⌥⇧C: copy the latest screenshot without opening the shelf.
     var copyLastHotKeyOn: Bool = UserDefaults.standard.bool(forKey: "copyLastHotKey") {
         didSet {
             UserDefaults.standard.set(copyLastHotKeyOn, forKey: "copyLastHotKey")
@@ -156,41 +156,41 @@ final class AppState {
         }
     }
     var copyHotKeyError: Phrase?
-    /// Не всплывать поверх приложений, открытых на весь экран (видео, презентации).
+    /// Don't pop up over full-screen apps (video, presentations).
     var quietInFullScreen: Bool = UserDefaults.standard.bool(forKey: "quietInFullScreen") {
         didSet { UserDefaults.standard.set(quietInFullScreen, forKey: "quietInFullScreen") }
     }
-    /// Последний скрин сделан в полноэкранном приложении — полочку не показываем.
+    /// The latest screenshot was taken in a full-screen app, so the shelf stays hidden.
     @ObservationIgnored private var quietNow = false
-    /// Встряхнуть мышку при перетаскивании — показать полочку.
+    /// Shake the mouse while dragging to show the shelf.
     var shakeToShow: Bool = UserDefaults.standard.bool(forKey: "shakeToShow") {
         didSet {
             UserDefaults.standard.set(shakeToShow, forKey: "shakeToShow")
             ShakeDetector.shared.setEnabled(shakeToShow)
         }
     }
-    /// Сразу класть новый скрин в буфер обмена.
+    /// Put every new screenshot on the clipboard right away.
     var autoCopyNew: Bool = UserDefaults.standard.bool(forKey: "autoCopyNew") {
         didSet { UserDefaults.standard.set(autoCopyNew, forKey: "autoCopyNew") }
     }
-    /// Не показывать полочку на скриншотах и записи экрана.
+    /// Hide the shelf from screenshots and screen recordings.
     var hideFromCapture: Bool = UserDefaults.standard.bool(forKey: "hideFromCapture") {
         didSet {
             UserDefaults.standard.set(hideFromCapture, forKey: "hideFromCapture")
             shelf.applySharing()
         }
     }
-    /// Последний выбранный фон для «красивого скрина».
+    /// The last background picked for a styled screenshot.
     var beautyStyle: BeautyStyle = BeautyStyle(
         rawValue: UserDefaults.standard.string(forKey: "beautyStyle") ?? ""
     ) ?? .sunset {
         didSet { UserDefaults.standard.set(beautyStyle.rawValue, forKey: "beautyStyle") }
     }
-    /// Скрины, которые ещё обрабатываются (показываются на полочке сразу).
+    /// Screenshots still being processed (shown on the shelf immediately).
     var pending: [HistoryItem] = []
 
     static let shelfLimit = 20
-    /// Сверху — то, что ещё обрабатывается, потом закреплённые, потом остальные по времени.
+    /// Items in progress first, then pinned ones, then the rest by date.
     var shelfItems: [HistoryItem] {
         let pinnedItems = history.filter(\.isPinned)
         let others = history.filter { !$0.isPinned }
@@ -219,13 +219,13 @@ final class AppState {
 
     private init() {
         let d = UserDefaults.standard
-        // Приветствие уже видели, а язык не выбран — значит, это обновление со старой русской версии.
+        // Welcome was already shown but no language is saved: this is an upgrade from the old Russian-only version.
         let startLanguage = AppLanguage.initial(
             saved: d.string(forKey: Keys.language),
             isUpgrade: d.bool(forKey: Self.welcomeKey),
             systemLanguage: Locale.preferredLanguages.first
         )
-        // Запоминаем сразу: иначе после приветствия новый пользователь выглядел бы как обновившийся.
+        // Save it now, otherwise a new user would look like an upgraded one after the welcome window.
         d.set(startLanguage.rawValue, forKey: Keys.language)
         AppLanguage.updateMirror(startLanguage)
         language = startLanguage
@@ -248,7 +248,7 @@ final class AppState {
         pruneMissing()
     }
 
-    /// Убирает из истории скрины, файлов которых больше нет на диске.
+    /// Removes history items whose files no longer exist on disk.
     func pruneMissing() {
         let fm = FileManager.default
         let before = history.count
@@ -267,7 +267,7 @@ final class AppState {
         BackgroundCursor.enable()
         FrontAppTracker.shared.start()
         WindowManager.shared.installCloseShortcuts()
-        // Модели распознавания не грузим заранее — только при первом скрине (экономит память).
+        // Recognition models load on the first screenshot, not at every launch (saves memory).
         registerHotKey()
         ShakeDetector.shared.onShake = { AppState.shared.shelf.show() }
         ShakeDetector.shared.setEnabled(shakeToShow)
@@ -275,16 +275,17 @@ final class AppState {
         if UserDefaults.standard.bool(forKey: Self.welcomeKey) {
             startWatching()
         } else {
+            OCRService.warmUp()
             showWelcome()
         }
     }
 
-    // MARK: Автообновление (у друзей)
+    // MARK: Automatic updates
 
     var availableUpdate: AvailableUpdate?
     var installingUpdate = false
     var updateStatus: Phrase?
-    /// Ошибка установки — показывается в окне обновления.
+    /// Installation error, shown in the update window.
     var updateInstallError: Phrase?
     var checkUpdates: Bool = UserDefaults.standard.object(forKey: "checkUpdates") as? Bool ?? true {
         didSet {
@@ -301,7 +302,7 @@ final class AppState {
 
     @ObservationIgnored private var updateScheduler: NSBackgroundActivityScheduler?
 
-    /// Раз в день через системный планировщик (macOS сама выбирает удобный момент).
+    /// Once a day through the system scheduler (macOS picks a convenient moment).
     func startUpdateChecks() {
         updateScheduler?.invalidate()
         updateScheduler = nil
@@ -323,8 +324,8 @@ final class AppState {
         updateScheduler = scheduler
     }
 
-    /// manual — человек сам нажал «Проверить». alertIfNone — ответить окошком (из меню),
-    /// а не строкой статуса (в настройках).
+    /// manual: the user clicked "Check". alertIfNone: answer with an alert (from the menu)
+    /// instead of a status line (in Settings).
     func checkForUpdates(manual: Bool = false, alertIfNone: Bool = false) async {
         if manual { updateStatus = Phrase("Проверяю…", "Checking…") }
         do {
@@ -357,7 +358,7 @@ final class AppState {
         }
     }
 
-    /// Сам показываем окно, только если человек не пропустил эту версию и не просил напомнить позже.
+    /// Show the window on our own only if the user hasn't skipped this version or asked to be reminded later.
     private func shouldRemind(about update: AvailableUpdate) -> Bool {
         let d = UserDefaults.standard
         if d.string(forKey: UpdateKeys.skipped) == update.version { return false }
@@ -365,7 +366,7 @@ final class AppState {
         return true
     }
 
-    /// Окно «Доступна ScreenShelf X»: что нового и кнопки.
+    /// The "ScreenShelf X is available" window: release notes and buttons.
     func showUpdateWindow() {
         guard availableUpdate != nil else { return }
         if !installingUpdate { updateInstallError = nil }
@@ -379,13 +380,13 @@ final class AppState {
         }
     }
 
-    /// «Напомнить позже» — снова покажем примерно через сутки.
+    /// "Remind Me Later": show it again in about a day.
     func remindLater() {
         postponeUpdateReminder()
         WindowManager.shared.close(id: "update")
     }
 
-    /// «Пропустить» — эту версию больше не предлагаем сами (в меню она всё равно видна).
+    /// "Skip": stop offering this version (it stays visible in the menu).
     func skipUpdate() {
         if let version = availableUpdate?.version {
             UserDefaults.standard.set(version, forKey: UpdateKeys.skipped)
@@ -431,7 +432,7 @@ final class AppState {
         }
     }
 
-    // MARK: Приветствие
+    // MARK: Welcome
 
     func showWelcome() {
         WindowManager.shared.show(
@@ -444,8 +445,8 @@ final class AppState {
         }
     }
 
-    /// После приветствия начинаем следить за папкой (тут macOS спросит доступ)
-    /// и показываем полочку, чтобы человек сразу её увидел.
+    /// After the welcome window, start watching the folder (macOS asks for access here)
+    /// and show the shelf so the user sees it right away.
     func finishWelcome() {
         guard !UserDefaults.standard.bool(forKey: Self.welcomeKey) else { return }
         UserDefaults.standard.set(true, forKey: Self.welcomeKey)
@@ -454,7 +455,7 @@ final class AppState {
         shelf.show()
     }
 
-    /// Перечитывает папку скриншотов macOS и начинает следить за ней.
+    /// Re-reads the macOS screenshot folder and starts watching it.
     func startWatching() {
         watchedFolder = ScreencaptureSettings.currentFolder()
         DebugLog.write("watch folder: \(watchedFolder.path)")
@@ -506,7 +507,7 @@ final class AppState {
         if quietNow {
             DebugLog.write("quiet: full-screen app, shelf stays hidden")
         }
-        // Полочка всплывает сразу, не дожидаясь обработки.
+        // The shelf pops up immediately, without waiting for processing.
         if !pausePopup && !quietNow {
             shelf.show()
         }
@@ -539,9 +540,9 @@ final class AppState {
         shelf.relayoutSoon()
     }
 
-    // MARK: Действия
+    // MARK: Actions
 
-    /// Что сейчас видно на полочке: обычный список или результаты поиска по всей истории.
+    /// What the shelf shows now: the regular list or search results from the whole history.
     var visibleShelfItems: [HistoryItem] {
         let query = shelf.query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard shelf.searching, !query.isEmpty else { return shelfItems }
@@ -549,14 +550,14 @@ final class AppState {
         return pinnedFirst.filter { matches($0, query: query) }
     }
 
-    /// Поиск: имя файла, приложение и распознанный текст (без учёта регистра и ё/е).
+    /// Search by file name, app and recognized text (ignores case and the Russian ё/е difference).
     func matches(_ item: HistoryItem, query: String) -> Bool {
         item.displayName.localizedStandardContains(query)
             || (item.app?.localizedStandardContains(query) ?? false)
             || (item.searchText?.localizedStandardContains(query) ?? false)
     }
 
-    /// Окно «История»: все скрины сеткой.
+    /// The History window: all screenshots in a grid.
     func showHistory() {
         WindowManager.shared.show(
             id: "history",
@@ -570,7 +571,7 @@ final class AppState {
         }
     }
 
-    /// Готовые (не в обработке и без ошибки) скрины на полочке.
+    /// Finished screenshots on the shelf (not in progress, no errors).
     var readyShelfItems: [HistoryItem] {
         visibleShelfItems.filter { !$0.failed && !isPending($0) }
     }
@@ -579,7 +580,7 @@ final class AppState {
         readyShelfItems.filter { shelf.selection.contains($0.id) }
     }
 
-    /// Что тащить при перетаскивании карточки: все выделенные, если она среди них.
+    /// What to drag with a card: the whole selection if the card is part of it.
     func dragURLs(for item: HistoryItem) -> [URL] {
         if shelf.selection.contains(item.id) {
             return selectedItems.map(\.currentURL)
@@ -626,7 +627,7 @@ final class AppState {
         }
     }
 
-    /// Красивый скрин: фон, скругление и тень. Новый файл появляется на полочке и сразу в буфере.
+    /// Styled screenshot: background, rounded corners and shadow. The new file goes to the shelf and the clipboard.
     func beautify(_ item: HistoryItem, style: BeautyStyle? = nil) {
         guard !item.isVideo else { return }
         let chosen = style ?? beautyStyle
@@ -658,7 +659,7 @@ final class AppState {
         }
     }
 
-    // MARK: Редактор
+    // MARK: Editor
 
     private func editorID(_ id: UUID) -> String { "editor-\(id.uuidString)" }
 
@@ -671,7 +672,7 @@ final class AppState {
         }
         shelf.hold(editorID(current.id))
 
-        // Окно под размер скрина, но не больше 85% экрана.
+        // Fit the window to the screenshot, up to 85% of the screen.
         let screen = NSScreen.main?.visibleFrame.size ?? CGSize(width: 1440, height: 900)
         let chrome = CGSize(width: 56, height: 130)
         let factor = min(
@@ -701,12 +702,12 @@ final class AppState {
         WindowManager.shared.close(id: editorID(model.item.id))
     }
 
-    /// «Отмена» в редакторе: если есть правки — сначала спросим.
+    /// "Cancel" in the editor: ask first if there are edits.
     func cancelEditing(_ model: EditorModel) {
         WindowManager.shared.requestClose(id: editorID(model.item.id))
     }
 
-    /// true — окно можно закрыть. Есть несохранённые правки — показываем вопрос и пока не закрываем.
+    /// true means the window can close. With unsaved edits, show a question and keep it open for now.
     private func confirmCloseEditor(_ model: EditorModel) -> Bool {
         guard model.hasUnsavedWork, !model.saving,
               let window = WindowManager.shared.window(id: editorID(model.item.id)) else { return true }
@@ -730,8 +731,8 @@ final class AppState {
         return false
     }
 
-    /// Сохраняет то, что видно в редакторе, поверх скрина (оригинал — в резервной копии),
-    /// запоминает правки, чтобы их можно было поменять позже, и кладёт результат в буфер.
+    /// Saves what the editor shows over the screenshot (the original goes to a backup),
+    /// remembers the edits so they can be changed later, and copies the result to the clipboard.
     func finishEditing(_ model: EditorModel) {
         guard !model.saving else { return }
         model.prepareForSave()
@@ -803,13 +804,13 @@ final class AppState {
     }
 
     func trash(_ item: HistoryItem) {
-        // Следующая карточка подъедет под курсор — сразу показываем на ней кнопки.
+        // The next card slides under the cursor, so show its buttons right away.
         if shelf.hoveringID == item.id {
             let visible = visibleShelfItems
             let index = visible.firstIndex { $0.id == item.id }
             shelf.hoveringID = index.flatMap { visible.indices.contains($0 + 1) ? visible[$0 + 1].id : nil }
         }
-        // Файла уже нет — просто убираем запись.
+        // The file is already gone, just remove the record.
         EditBackup.remove(item.id)
         guard FileManager.default.fileExists(atPath: item.currentURL.path) else {
             history.removeAll { $0.id == item.id }
@@ -836,16 +837,16 @@ final class AppState {
         }
     }
 
-    // MARK: Архив (1.9)
+    // MARK: Archive
 
     @ObservationIgnored private var archiveScheduler: NSBackgroundActivityScheduler?
 
-    /// Папка архива — рядом со скринами, внутри той же папки.
+    /// The archive folder lives inside the screenshot folder.
     var archiveFolder: URL {
         FileOrganizer.archiveFolder(in: watchedFolder, language: language)
     }
 
-    /// Проверка при запуске и потом несколько раз в день через системный планировщик (без таймеров).
+    /// Runs at launch and then a few times a day through the system scheduler (no timers).
     func startArchiveChecks() {
         archiveScheduler?.invalidate()
         archiveScheduler = nil
@@ -865,8 +866,8 @@ final class AppState {
         archiveScheduler = scheduler
     }
 
-    /// Переносит в архив незакреплённые скрины старше срока. Ничего не удаляет.
-    /// Трогает только файлы, которые лежат прямо в папке скриншотов (не те, что ты сам переложил).
+    /// Moves unpinned screenshots older than the limit to the archive. Never deletes anything.
+    /// Only touches files directly inside the screenshot folder, not ones the user has moved.
     func archiveOldScreens() {
         guard archiveAfterDays > 0 else { return }
         let cutoff = Date().addingTimeInterval(-Double(archiveAfterDays) * 24 * 60 * 60)
@@ -897,14 +898,14 @@ final class AppState {
         NSWorkspace.shared.open(archiveFolder)
     }
 
-    /// ≈ 10 секунд на ручное переименование одного скрина.
+    /// Roughly 10 seconds to rename one screenshot by hand.
     var savedMinutes: Int { namedCount * 10 / 60 }
 
-    // MARK: Новое в 1.8
+    // MARK: Shelf actions
 
     @ObservationIgnored private var lastTrashed: (item: HistoryItem, trashURL: URL)?
 
-    /// «Вернуть» после удаления: файл из корзины обратно на место и на полочку.
+    /// "Undo" after a delete: moves the file from the Trash back to its place and to the shelf.
     func undoTrash() {
         guard let last = lastTrashed else { return }
         lastTrashed = nil
@@ -929,8 +930,8 @@ final class AppState {
         }
     }
 
-    /// Картинки и видео, брошенные на полочку из Finder или другого приложения.
-    /// Файлы не переименовываются и не переносятся — полочка просто держит их под рукой.
+    /// Images and videos dropped on the shelf from Finder or another app.
+    /// Files are not renamed or moved, the shelf just keeps them at hand.
     func addDropped(_ urls: [URL]) {
         let known = Set(history.map { $0.currentURL.standardizedFileURL.path })
         let supported = urls.filter { url in
@@ -964,8 +965,8 @@ final class AppState {
         shelf.relayoutSoon()
     }
 
-    /// «Службы» → «ScreenShelf: скрыть личное» для любых картинок из Finder:
-    /// кладём их на полочку и размываем личное (оригиналы — в резервной копии).
+    /// Services → "ScreenShelf: Hide Private Info" for any images in Finder:
+    /// adds them to the shelf and blurs private info (originals go to a backup).
     func redactFromService(_ urls: [URL]) {
         addDropped(urls)
         let paths = Set(urls.map { $0.standardizedFileURL.path })
@@ -977,7 +978,7 @@ final class AppState {
         }
     }
 
-    /// Закрепить наверху / открепить. Закреплённые не вытесняются новыми скринами.
+    /// Pin to the top or unpin. Pinned screenshots are never pushed out by new ones.
     func togglePin(_ item: HistoryItem) {
         guard let index = history.firstIndex(where: { $0.id == item.id }) else { return }
         history[index].pinned = history[index].isPinned ? nil : true
@@ -985,8 +986,8 @@ final class AppState {
         shelf.relayoutSoon()
     }
 
-    /// «Скрыть личное»: размывает номера карт, телефоны, почты, суммы и токены.
-    /// Это обычные правки: оригинал в резервной копии, поправить можно в редакторе.
+    /// "Hide Private Info": blurs card numbers, phones, emails, amounts and tokens.
+    /// These are regular edits: the original is backed up and everything can be adjusted in the editor.
     func redactPrivate(_ item: HistoryItem) {
         guard !item.isVideo, !item.failed else { return }
         let current = history.first { $0.id == item.id } ?? item
@@ -1015,7 +1016,7 @@ final class AppState {
         }
     }
 
-    /// Переводит текст со скрина на язык интерфейса (а если он уже на нём — на второй язык) системным переводчиком, без сети.
+    /// Translates screenshot text into the interface language (or the other one if it already matches) with the system translator, offline.
     func translateText(_ item: HistoryItem) {
         guard !item.isVideo, !item.failed else { return }
         shelf.showToast(Phrase("Перевожу…", "Translating…"), symbol: "character.bubble")
@@ -1053,7 +1054,7 @@ final class AppState {
         }
     }
 
-    /// Запись экрана → GIF рядом с ней, сразу в буфере (как файл, чтобы анимация не потерялась).
+    /// Screen recording → GIF next to it, copied to the clipboard as a file so the animation survives.
     func makeGIF(_ item: HistoryItem) {
         guard item.isVideo, !item.failed else { return }
         shelf.showToast(Phrase("Делаю GIF…", "Making GIF…"), symbol: "film.stack")
@@ -1089,7 +1090,7 @@ final class AppState {
         }
     }
 
-    /// Распознаёт весь текст на скрине и кладёт его в буфер.
+    /// Recognizes all text on a screenshot and copies it to the clipboard.
     func copyText(_ item: HistoryItem) {
         guard !item.isVideo, !item.failed else { return }
         shelf.showToast(Phrase("Распознаю текст…", "Reading text…"), symbol: "text.viewfinder")
@@ -1113,7 +1114,7 @@ final class AppState {
         }
     }
 
-    /// Ищет ссылки в тексте и QR-коды. Ничего не открывает без подтверждения.
+    /// Finds links in the text and QR codes. Never opens anything without confirmation.
     func findLinks(_ item: HistoryItem) {
         guard !item.isVideo, !item.failed else { return }
         shelf.showToast(Phrase("Ищу ссылки и QR-коды…", "Looking for links and QR codes…"), symbol: "qrcode.viewfinder")
@@ -1155,7 +1156,7 @@ final class AppState {
         }
     }
 
-    /// Склеивает выбранные скрины (от старых к новым) в одну длинную картинку.
+    /// Stitches the selected screenshots (oldest to newest) into one long image.
     func stitch(_ items: [HistoryItem]) {
         let images = items.filter { !$0.isVideo && !$0.failed }.sorted { $0.date < $1.date }
         guard images.count >= 2, let first = images.first else { return }
@@ -1204,14 +1205,14 @@ final class AppState {
         }
     }
 
-    // MARK: Обновление
+    // MARK: Developer builds
 
     var buildTime: String {
         (Bundle.main.object(forInfoDictionaryKey: "ScreenShelfBuilt") as? String)?
             .replacingOccurrences(of: "-", with: " ") ?? "—"
     }
 
-    /// Пункты разработки видны только в сборке с исходниками (у тебя), не у друзей.
+    /// Developer menu items appear only in local builds made from source.
     var isDeveloperBuild: Bool { projectURL != nil }
 
     func openDebugLog() {
@@ -1223,7 +1224,7 @@ final class AppState {
             .map { URL(fileURLWithPath: $0, isDirectory: true) }
     }
 
-    /// Пересобирает приложение из исходников и перезапускается.
+    /// Rebuilds the app from source and relaunches it.
     func updateApp() {
         guard !updating else { return }
         guard let project = projectURL else {
@@ -1257,7 +1258,7 @@ final class AppState {
 
     var releaseStatus: String?
 
-    /// Спрашивает «что нового» и выпускает обновление для друзей.
+    /// Asks for release notes and publishes an update.
     func promptRelease() {
         guard !updating, projectURL != nil else { return }
         NSApp.activate()
@@ -1275,7 +1276,7 @@ final class AppState {
         releaseUpdate(notes: notes.isEmpty ? "Обновление ScreenShelf" : notes)
     }
 
-    /// Новая версия: номер +0.1, сборка, код на GitHub, ScreenShelf.zip в Releases.
+    /// New version: bump the number, build, push the code, upload ScreenShelf.zip to Releases.
     private func releaseUpdate(notes: String) {
         guard let project = projectURL else { return }
         updating = true
@@ -1293,7 +1294,7 @@ final class AppState {
         }
     }
 
-    /// Коммит и пуш на GitHub через publish.sh.
+    /// Commits and pushes to GitHub.
     func publishToGitHub() {
         guard !publishing else { return }
         guard let project = projectURL else {
@@ -1335,7 +1336,7 @@ final class AppState {
                 process.standardError = handle
             }
             process.terminationHandler = { finished in
-                // Держим ссылку на процесс, пока он работает.
+                // Keep a reference to the process while it runs.
                 _ = process
                 continuation.resume(returning: finished.terminationStatus)
             }
@@ -1354,7 +1355,7 @@ final class AppState {
         try? process.run()
     }
 
-    // MARK: Настройки
+    // MARK: Settings
 
     func showSettings() {
         shelf.hold("settings")
@@ -1414,7 +1415,7 @@ final class AppState {
         }
     }
 
-    /// Последний готовый скрин (не видео) — в буфер, с короткой плашкой, если полочка открыта.
+    /// Copies the latest finished screenshot (not a video), with a short toast if the shelf is open.
     func copyLastScreen() {
         guard let last = history.first(where: { !$0.failed && !$0.isVideo }) else {
             NSSound.beep()
@@ -1426,7 +1427,7 @@ final class AppState {
         }
     }
 
-    /// Собирает выбранные скрины (от старых к новым) в один PDF рядом с первым.
+    /// Combines the selected screenshots (oldest to newest) into one PDF next to the first one.
     func exportPDF(_ items: [HistoryItem]) {
         let images = items.filter { !$0.isVideo && !$0.failed }.sorted { $0.date < $1.date }
         guard !images.isEmpty else { return }

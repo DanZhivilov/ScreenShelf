@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Открывает системное цветовое колесо macOS и передаёт выбранный цвет.
+/// Opens the macOS color wheel and passes back the chosen color.
 @MainActor
 final class ColorPanelBridge: NSObject {
     static let shared = ColorPanelBridge()

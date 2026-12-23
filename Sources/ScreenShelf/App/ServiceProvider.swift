@@ -1,7 +1,7 @@
 import AppKit
 
-/// Пункты в Finder: правый клик по картинке → «Службы» → ScreenShelf.
-/// Описаны в Info.plist (NSServices); macOS вызывает эти методы на главном потоке.
+/// Finder items: right-click an image → Services → ScreenShelf.
+/// Declared in Info.plist (NSServices); macOS calls these methods on the main thread.
 final class ServiceProvider: NSObject {
     static let shared = ServiceProvider()
 

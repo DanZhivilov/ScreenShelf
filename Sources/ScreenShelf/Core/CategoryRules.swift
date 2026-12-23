@@ -1,6 +1,6 @@
 import Foundation
 
-/// Все правила категорий в одном месте, в виде данных.
+/// All category rules in one place, as data.
 struct CategoryRules: Codable, Equatable, Sendable {
     var codeApps: [String]
     var chatApps: [String]

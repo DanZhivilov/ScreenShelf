@@ -3,7 +3,7 @@ import Testing
 @testable import ScreenShelf
 
 @Suite struct LocalizationTests {
-    // MARK: Числительные
+    // MARK: Plurals
 
     @Test(arguments: [
         (0, "0 скринов", "0 screenshots"),
@@ -20,9 +20,9 @@ import Testing
         #expect(Phrase.screenshots(n) == Phrase(ru, en))
     }
 
-    // MARK: Время
+    // MARK: Time
 
-    /// Полдень — чтобы «минуты назад» не перескакивали через полночь.
+    /// Noon, so that "minutes ago" doesn't cross midnight.
     private let noon = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: 12))!
 
     private func time(_ secondsAgo: Double, _ language: AppLanguage) -> String {
@@ -44,7 +44,7 @@ import Testing
         #expect(time(3 * 24 * 3600, .english).contains("12:00"))
     }
 
-    // MARK: Язык при запуске
+    // MARK: Language at launch
 
     @Test(arguments: [
         (nil, false, "ru-KZ", .russian),
@@ -52,9 +52,9 @@ import Testing
         (nil, false, "en-US", .english),
         (nil, false, "de-DE", .english),
         (nil, false, nil, .english),
-        // Обновление с 2.9 — остаётся русский, даже если система на другом языке.
+        // An upgrade from 2.9 stays Russian even if the system uses another language.
         (nil, true, "en-US", .russian),
-        // Сохранённый выбор важнее всего.
+        // A saved choice always wins.
         ("en", true, "ru-RU", .english),
         ("ru", false, "en-US", .russian),
     ] as [(String?, Bool, String?, AppLanguage)])
@@ -62,7 +62,7 @@ import Testing
         #expect(AppLanguage.initial(saved: saved, isUpgrade: isUpgrade, systemLanguage: system) == expected)
     }
 
-    // MARK: Имена файлов
+    // MARK: File names
 
     private func name(app: String?, video: Bool = false, duration: Double? = nil, _ language: AppLanguage) -> String {
         Namer.baseName(NameInput(appShort: app, lines: [], date: noon, isVideo: video,
@@ -85,7 +85,7 @@ import Testing
         #expect(HistoryItem.title(fromBase: name(app: nil, language)) == (language == .russian ? "Скрин" : "Screenshot"))
     }
 
-    /// Свои английские имена начинаются на screenshot, как у macOS, — их нельзя принять за новый скрин.
+    /// Our English names start with "screenshot", like the macOS ones, and must not be taken for new screenshots.
     @MainActor
     @Test func ownFilesAreNotNewCaptures() {
         func isCapture(_ name: String) -> Bool {
@@ -100,7 +100,7 @@ import Testing
         #expect(isCapture("Снимок экрана 2026-12-21 в 12.00.00.png"))
     }
 
-    // MARK: Архив
+    // MARK: Archive
 
     @Test func archiveFolderIsReused() throws {
         let fm = FileManager.default
@@ -117,7 +117,7 @@ import Testing
         #expect(archive(.english) == "Архив ScreenShelf")
     }
 
-    // MARK: Перевод
+    // MARK: Translation
 
     @Test(arguments: [
         (.russian, "ru", "ru", "en"), (.russian, "en", "en", "ru"), (.russian, "de", "de", "ru"),
@@ -129,7 +129,7 @@ import Testing
         #expect(direction.target == target)
     }
 
-    // MARK: Старые файлы
+    // MARK: Old files
 
     @Test func savedRawValuesStayRussian() {
         #expect(Category.allCases.map(\.rawValue) == ["Видео", "Код", "Переписки", "Деньги", "Соцсети", "Прочее"])

@@ -1,8 +1,8 @@
 import Foundation
 
 enum Processor {
-    /// Даёт новому скрину понятное имя прямо в той же папке.
-    /// nil — файл исчез, обрабатывать нечего.
+    /// Gives a new screenshot a meaningful name in the same folder.
+    /// nil means the file is gone and there is nothing to process.
     static func process(_ job: Job) async -> HistoryItem? {
         let fm = FileManager.default
         let source = job.url
@@ -59,7 +59,7 @@ enum Processor {
         }
     }
 
-    /// Текст для поиска: без личных данных, в одну строку и не длиннее 1500 символов.
+    /// Search text: no private data, a single line, up to 1500 characters.
     static func searchable(_ text: String) -> String? {
         let clean = Patterns.scrubbed(text)
             .split(whereSeparator: { $0.isWhitespace })
@@ -68,7 +68,7 @@ enum Processor {
         return String(clean.prefix(1500))
     }
 
-    /// При ошибке файл остаётся как есть, с исходным именем.
+    /// On error the file stays as is, with its original name.
     private static func failed(_ source: URL, originalName: String, date: Date,
                                isVideo: Bool, reason: String) -> HistoryItem {
         Log.files.error("Failed: \(reason, privacy: .public)")

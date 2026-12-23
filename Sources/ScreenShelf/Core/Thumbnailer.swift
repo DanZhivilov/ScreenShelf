@@ -2,7 +2,7 @@ import AppKit
 import ImageIO
 
 enum Thumbnailer {
-    /// Уменьшенная копия без загрузки полного изображения в память.
+    /// A downscaled copy without loading the full image into memory.
     static func cgImage(url: URL, maxPixelSize: Int) -> CGImage? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
         let options: [CFString: Any] = [

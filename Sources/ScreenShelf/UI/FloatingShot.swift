@@ -1,8 +1,8 @@
 import AppKit
 
-/// «Поверх всех окон»: скрин висит маленьким окошком над остальными — удобно сверяться,
-/// пока работаешь. Таскается за любое место, меняет размер за край, двойной клик или Esc — закрыть,
-/// правый клик — копировать, прозрачность, закрыть. Картинка в памяти только пока окошко открыто.
+/// "Keep on Top": the screenshot floats in a small window above the others, handy for reference
+/// while working. Drag it anywhere, resize by the edge, double-click or Esc to close,
+/// right-click to copy, change opacity or close. The image is in memory only while the window is open.
 @MainActor
 final class FloatingShotController {
     static let shared = FloatingShotController()
@@ -13,10 +13,10 @@ final class FloatingShotController {
         show([url], pickColor: pickColor)
     }
 
-    /// Один скрин — окошко по его размеру. Несколько — шпаргалка: скрины друг под другом,
-    /// листаются колесом или двумя пальцами, щипок приближает.
+    /// One screenshot gets a window of its size. Several become a cheat sheet, one below another:
+    /// scroll with the wheel or two fingers, pinch to zoom.
     func show(_ urls: [URL], pickColor: Bool = false) {
-        // Уменьшенные копии (до 2000 px): чётко на экране и без лишней памяти.
+        // Downscaled copies (up to 2000 px): sharp on screen without wasting memory.
         let images: [NSImage] = urls.prefix(Self.maxImages).compactMap { url in
             guard let pointSize = NSImage(contentsOf: url)?.size, pointSize.width > 0, pointSize.height > 0,
                   let cg = Thumbnailer.cgImage(url: url, maxPixelSize: 2000)
@@ -105,7 +105,7 @@ final class FloatingShotController {
     static let maxImages = 12
 }
 
-/// Скрины шпаргалки сверху вниз, во всю ширину окна.
+/// Cheat sheet screenshots, top to bottom, at full window width.
 final class SheetDocumentView: NSView {
     static let gap: CGFloat = 6
     override var isFlipped: Bool { true }
@@ -122,7 +122,7 @@ final class SheetDocumentView: NSView {
     }
 }
 
-/// При изменении размера окна скрины подстраиваются под новую ширину.
+/// When the window is resized, screenshots adapt to the new width.
 final class SheetScrollView: NSScrollView {
     private var laidOutWidth: CGFloat = 0
 
@@ -141,13 +141,13 @@ final class FloatingShotPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
-    /// Esc — закрыть.
+    /// Esc closes.
     override func cancelOperation(_ sender: Any?) {
         close()
     }
 
     override func close() {
-        contentView = nil // отпускаем картинку сразу
+        contentView = nil // release the image right away
         super.close()
         onClose?()
         onClose = nil
@@ -156,11 +156,11 @@ final class FloatingShotPanel: NSPanel {
 
 final class FloatingShotView: NSImageView {
     var fileURL: URL?
-    /// Режим пипетки: клик по пикселю копирует его цвет (HEX), окно не двигается.
+    /// Color picker mode: clicking a pixel copies its color (HEX), the window doesn't move.
     var picking = false {
         didSet { window?.invalidateCursorRects(for: self) }
     }
-    /// Пиксели картинки — создаются при первом клике пипеткой, живут пока открыто окно.
+    /// Image pixels, created on the first color picker click and kept while the window is open.
     private var bitmap: NSBitmapImageRep?
 
     override func accessibilityLabel() -> String? {
@@ -232,7 +232,7 @@ final class FloatingShotView: NSImageView {
         picking.toggle()
     }
 
-    /// Цвет пикселя под курсором → «#RRGGBB» в буфер.
+    /// Color of the pixel under the cursor → "#RRGGBB" to the clipboard.
     private func pickColor(at point: NSPoint) {
         guard bounds.width > 0, bounds.height > 0 else { return }
         if bitmap == nil, let image,
@@ -240,7 +240,7 @@ final class FloatingShotView: NSImageView {
             bitmap = NSBitmapImageRep(cgImage: cgImage)
         }
         guard let bitmap else { return }
-        // Окно держит пропорции картинки, поэтому она заполняет его целиком.
+        // The window keeps the image's aspect ratio, so the image fills it completely.
         let x = Int((point.x / bounds.width) * CGFloat(bitmap.pixelsWide))
         let y = Int((1 - point.y / bounds.height) * CGFloat(bitmap.pixelsHigh))
         guard let color = bitmap.colorAt(

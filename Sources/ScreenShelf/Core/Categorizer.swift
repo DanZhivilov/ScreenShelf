@@ -8,7 +8,7 @@ struct CategoryInput {
 }
 
 enum Categorizer {
-    /// Порядок строгий: видео → приложение → текст → прочее.
+    /// Strict order: video → app → text → other.
     static func categorize(_ input: CategoryInput, rules: CategoryRules = .default) -> Category {
         if input.isVideo { return .video }
 
@@ -24,7 +24,7 @@ enum Categorizer {
 
         let text = input.text.lowercased()
         if matches(text, rules.codeWords) { return .code }
-        // «Перевод» сам по себе — не деньги (может быть переводчик). Нужна ещё сумма.
+        // The Russian word "перевод" alone doesn't mean money (it is also "translation"). An amount is required too.
         if Patterns.contains(Patterns.amount, in: input.text), matches(text, rules.moneyWords) { return .money }
         if matches(text, rules.socialWords) { return .social }
         return .other

@@ -1,6 +1,6 @@
 import AppKit
 
-/// Помнит последнее «нормальное» активное приложение (без системных процессов скриншотов).
+/// Remembers the last regular active app (ignoring system screenshot processes).
 @MainActor
 final class FrontAppTracker {
     static let shared = FrontAppTracker()

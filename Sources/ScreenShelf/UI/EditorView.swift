@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Окно редактора: скрин по центру, снизу стеклянная панель инструментов.
+/// Editor window: the screenshot in the center, a glass toolbar at the bottom.
 struct EditorView: View {
     let model: EditorModel
     @Environment(AppState.self) private var state
@@ -31,22 +31,22 @@ struct EditorView: View {
         }
     }
 
-    // MARK: Холст
+    // MARK: Canvas
 
-    /// Расположение на холсте (в точках окна).
+    /// Layout on the canvas (in window points).
     private struct Layout {
-        /// Вся композиция (с фоном, если он показан).
+        /// The whole composition (with the background, if shown).
         let frame: CGRect
-        /// Видимая часть скрина на экране.
+        /// The visible part of the screenshot on screen.
         let image: CGRect
-        /// Какая часть скрина видна (пиксели).
+        /// Which part of the screenshot is visible (pixels).
         let visible: CGRect
-        /// Точек окна на пиксель картинки.
+        /// Window points per image pixel.
         let scale: CGFloat
         let cornerRadius: CGFloat
         let showsBackground: Bool
 
-        /// Пиксель картинки → точка окна.
+        /// Image pixel → window point.
         func point(_ pixel: CGPoint) -> CGPoint {
             CGPoint(x: image.minX + (pixel.x - visible.minX) * scale,
                     y: image.minY + (pixel.y - visible.minY) * scale)
@@ -62,7 +62,7 @@ struct EditorView: View {
         guard natural.width > 0, natural.height > 0, size.width > 0, size.height > 0 else {
             return Layout(frame: .zero, image: .zero, visible: visible, scale: 0, cornerRadius: 0, showsBackground: false)
         }
-        // Вписываем по центру, не крупнее реального размера.
+        // Fit in the center, never larger than the real size.
         let factor = min(1, size.width / natural.width, size.height / natural.height)
         let frame = CGRect(
             x: (size.width - natural.width * factor) / 2,
@@ -196,7 +196,7 @@ struct EditorView: View {
         .padding(.bottom, 14)
     }
 
-    /// Поле ввода прямо на скрине — тем же шрифтом, цветом и размером, что и итог.
+    /// Text field right on the screenshot, with the same font, color and size as the result.
     private func textField(_ editing: TextEditing, place: Layout) -> some View {
         let origin = place.point(editing.point)
         let font = AnnotationPainter.font(size: max(editing.size * place.scale, 6))
@@ -225,7 +225,7 @@ struct EditorView: View {
         }
     }
 
-    /// Точка окна → пиксель картинки (с ограничением краями).
+    /// Window point → image pixel (clamped to the edges).
     private func imagePoint(_ location: CGPoint, place: Layout) -> CGPoint {
         let x = (location.x - place.image.minX) / place.scale + place.visible.minX
         let y = (location.y - place.image.minY) / place.scale + place.visible.minY
@@ -235,9 +235,9 @@ struct EditorView: View {
         )
     }
 
-    // MARK: Панель
+    // MARK: Toolbar
 
-    /// Однобуквенные клавиши выключаются, пока печатаешь текст.
+    /// Single-letter keys are off while typing text.
     private func shortcut(_ key: Character) -> KeyboardShortcut? {
         model.isTyping ? nil : KeyboardShortcut(KeyEquivalent(key), modifiers: [])
     }
@@ -324,14 +324,14 @@ struct EditorView: View {
             .buttonBorderShape(.capsule)
             .controlSize(.extraLarge)
         }
-        // Капсулы перетекают при смене инструмента и выборе правки.
+        // Capsules morph when the tool or the selected edit changes.
         .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: model.tool)
         .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: model.selected?.id)
         .padding(.horizontal, 20)
         .padding(.bottom, 20)
     }
 
-    /// Фон прямо в редакторе: «без фона» и четыре градиента. Видно сразу.
+    /// Background right in the editor: none or one of four gradients, visible at once.
     private var backgroundPicker: some View {
         HStack(spacing: 4) {
             EditorBackgroundDot(style: nil, selected: model.background == nil) {
@@ -345,7 +345,7 @@ struct EditorView: View {
         }
     }
 
-    /// Настройки текущего инструмента (или выбранной правки).
+    /// Settings of the current tool (or the selected edit).
     @ViewBuilder
     private var options: some View {
         switch model.tool {
@@ -440,13 +440,13 @@ struct EditorView: View {
     }
 }
 
-// MARK: Элементы панели
+// MARK: Toolbar elements
 
 private struct EditorIconButton: View {
     let symbol: String
     let selected: Bool
     let help: String
-    /// Общее пространство — подсветка скользит между кнопками группы.
+    /// Shared namespace: the highlight slides between buttons of a group.
     var highlight: Namespace.ID?
     let action: () -> Void
     @Environment(\.isEnabled) private var enabled

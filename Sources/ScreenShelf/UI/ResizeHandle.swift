@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// Значок ручки (только картинка). Мышь и курсор обрабатывает
-/// ResizeCornerView — отдельный слой AppKit поверх SwiftUI.
+/// Handle icon (image only). The mouse and cursor are handled by
+/// ResizeCornerView, a separate AppKit layer above SwiftUI.
 struct ResizeHandle: View {
     @Environment(AppState.self) private var state
 
@@ -16,8 +16,8 @@ struct ResizeHandle: View {
     }
 }
 
-/// Уголок для изменения размера. Лежит поверх SwiftUI прямо в окне,
-/// поэтому SwiftUI не перебивает курсор.
+/// Resize corner. Lies above SwiftUI directly in the window,
+/// so SwiftUI doesn't override the cursor.
 final class ResizeCornerView: NSView {
     var onDrag: () -> Void = {}
     var onEnd: () -> Void = {}

@@ -1,7 +1,7 @@
 import AppKit
 import Observation
 
-/// Готовый кусочек размытия для превью.
+/// A rendered blur patch for the preview.
 struct BlurPatch {
     struct Key: Equatable {
         let rect: CGRect
@@ -11,63 +11,63 @@ struct BlurPatch {
 
     let key: Key
     let image: CGImage
-    /// Где лежит кусочек (пиксели картинки, ось Y вниз).
+    /// Where the patch goes (image pixels, Y axis down).
     let rect: CGRect
 }
 
-/// Текст, который сейчас печатают.
+/// Text being typed right now.
 struct TextEditing: Equatable {
-    /// nil — новый текст.
+    /// nil means new text.
     var id: UUID?
     var point: CGPoint
     var ink: InkColor
-    /// Размер шрифта в пикселях картинки.
+    /// Font size in image pixels.
     var size: CGFloat
 }
 
-/// Состояние окна редактора одного скрина.
+/// State of the editor window for one screenshot.
 @MainActor
 @Observable
 final class EditorModel {
     let item: HistoryItem
-    /// Исходник без правок (если скрин уже правили — оригинал из резервной копии).
+    /// Source without edits (for an edited screenshot, the original from the backup).
     let base: CGImage
     let baseImage: NSImage
     let properties: [CFString: Any]
-    /// Размер в пикселях.
+    /// Size in pixels.
     let pixelSize: CGSize
-    /// Пикселей в одной точке экрана (2 на Retina).
+    /// Pixels per screen point (2 on Retina).
     let density: CGFloat
-    /// «Единица» толщины: на Retina-скрине линии вдвое толще в пикселях,
-    /// на огромных картинках — пропорционально размеру.
+    /// Width "unit": on a Retina screenshot lines are twice as thick in pixels,
+    /// on huge images they grow with the size.
     let unit: CGFloat
 
-    // Документ.
+    // Document.
     var annotations: [Annotation]
     var background: BeautyStyle?
     var crop: CGRect?
 
-    // История для ⌘Z: снимки документа.
+    // History for ⌘Z: document snapshots.
     var undoStack: [EditDocument] = []
     var redoStack: [EditDocument] = []
 
-    /// То, что рисуется прямо сейчас.
+    /// What is being drawn right now.
     var draft: Annotation?
     var selectedID: UUID? = nil {
         didSet { if oldValue != selectedID { styleEditStarted = false } }
     }
     var textEditing: TextEditing?
     var textDraft = ""
-    /// Рамка обрезки, пока включён инструмент «Обрезка».
+    /// Crop frame while the Crop tool is active.
     var cropDraft: CGRect?
 
-    /// Готовые кусочки размытия по id правки.
+    /// Rendered blur patches by edit id.
     var patches: [UUID: BlurPatch] = [:]
     var saving = false
     var errorText: Phrase?
-    /// Есть несохранённые изменения.
+    /// There are unsaved changes.
     var dirty = false
-    /// То же, но с учётом недописанного текста и непринятой обрезки.
+    /// Same, but including unfinished text and an unapplied crop.
     var hasUnsavedWork: Bool {
         dirty
             || (isTyping && !textDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -97,9 +97,9 @@ final class EditorModel {
     }
 
     var fullRect: CGRect { CGRect(origin: .zero, size: pixelSize) }
-    /// Что видно на холсте: при обрезке — всё, иначе обрезанная часть.
+    /// What the canvas shows: everything while cropping, otherwise the cropped part.
     var visibleRect: CGRect { tool == .crop ? fullRect : (crop ?? fullRect) }
-    /// Размер результата в точках экрана.
+    /// Result size in screen points.
     var pointSize: CGSize {
         let size = (crop ?? fullRect).size
         return CGSize(width: size.width / density, height: size.height / density)
@@ -118,15 +118,15 @@ final class EditorModel {
     @ObservationIgnored private var dragging = false
     @ObservationIgnored private var dragStart: CGPoint = .zero
     @ObservationIgnored private var lastPoint: CGPoint = .zero
-    /// Только что нарисованное размытие можно донастроить ползунком.
+    /// A blur that was just drawn can be adjusted with the slider.
     @ObservationIgnored private var lastBlurEditable = false
-    /// Перетаскивание выбранной правки: снимок для ⌘Z сохраняется при первом сдвиге.
+    /// Dragging the selected edit: the ⌘Z snapshot is saved on the first move.
     @ObservationIgnored private var movingSnapshot: EditDocument?
-    /// Первый сдвиг при перетаскивании уже записан в историю.
+    /// The first move of this drag is already in the history.
     @ObservationIgnored private var moveRecorded = false
-    /// Ползунок для выбранного размытия: один шаг ⌘Z на всю подстройку.
+    /// Slider for the selected blur: one ⌘Z step for the whole adjustment.
     @ObservationIgnored private var styleEditStarted = false
-    /// Подстановка значений выбранной правки в панель — без побочных эффектов.
+    /// Copies the selected edit's values to the toolbar without side effects.
     @ObservationIgnored private var syncing = false
     @ObservationIgnored private var cropDrag: CropDrag = .none
     @ObservationIgnored private var cropBeforeDrag: CGRect?
@@ -138,12 +138,12 @@ final class EditorModel {
         case none
         case create
         case move(CGRect)
-        /// left, right, top, bottom, исходная рамка.
+        /// left, right, top, bottom, original frame.
         case resize(Bool, Bool, Bool, Bool, CGRect)
     }
 
     init?(item: HistoryItem) {
-        // Скрин уже правили — открываем оригинал и прошлые правки, их можно менять.
+        // Already edited: open the original with its previous edits, which stay changeable.
         let previous: EditDocument?
         let sourceURL: URL
         if let original = EditBackup.originalURL(item.id), let saved = EditBackup.loadDocument(item.id) {
@@ -187,13 +187,13 @@ final class EditorModel {
         EditorRenderer.endSession()
     }
 
-    // MARK: Найти личное
+    // MARK: Find private info
 
-    /// Идёт поиск личного на скрине.
+    /// Searching the screenshot for private info.
     var findingPrivate = false
 
-    /// Добавляет размытия поверх номеров карт и телефонов, почт, сумм и токенов.
-    /// Это обычные правки: их можно подвинуть, удалить или отменить ⌘Z.
+    /// Adds blurs over card and phone numbers, emails, amounts and tokens.
+    /// These are regular edits: move them, delete them or undo with ⌘Z.
     func addPrivateBlurs() {
         guard !findingPrivate else { return }
         if isTyping { commitText() }
@@ -227,7 +227,7 @@ final class EditorModel {
         }
     }
 
-    // MARK: История
+    // MARK: History
 
     private func pushUndo() {
         undoStack.append(document)
@@ -260,7 +260,7 @@ final class EditorModel {
         restore(next)
     }
 
-    // MARK: Панель
+    // MARK: Toolbar
 
     private func toolChanged(from old: EditorTool) {
         if isTyping { commitText() }
@@ -305,8 +305,8 @@ final class EditorModel {
         background = style
     }
 
-    /// Выбор инструмента на нелатинской раскладке («и» вместо B).
-    /// Латинские буквы обрабатывают сами кнопки панели.
+    /// Tool selection on a non-Latin layout ("и" instead of B).
+    /// Latin letters are handled by the toolbar buttons themselves.
     func handleToolKey(_ event: NSEvent) -> Bool {
         let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
         guard modifiers.isEmpty, !isTyping,
@@ -329,7 +329,7 @@ final class EditorModel {
         return annotations.firstIndex { $0.id == selectedID }
     }
 
-    /// Ползунок и «Размытие/Пиксели» меняют выбранное размытие или только что нарисованное.
+    /// The slider and Blur/Pixels change the selected blur or the one just drawn.
     private func updateBlurTarget() {
         if tool == .select, let index = selectedIndex, case let .blur(rect, _, _) = annotations[index].shape {
             if !styleEditStarted {
@@ -356,9 +356,9 @@ final class EditorModel {
         syncing = false
     }
 
-    // MARK: Мышь (координаты — пиксели картинки)
+    // MARK: Mouse (coordinates are image pixels)
 
-    /// tolerance — запас попадания в пикселях картинки (≈ 8 точек экрана).
+    /// tolerance is the hit margin in image pixels (≈ 8 screen points).
     func drag(at point: CGPoint, start: CGPoint, tolerance: CGFloat) {
         if !dragging {
             dragging = true
@@ -421,7 +421,7 @@ final class EditorModel {
 
     private func pointerMoved(to point: CGPoint) {
         defer { lastPoint = point }
-        // Shift: стрелка под углом, кратным 45°, рамка, размытие и обрезка — квадратом.
+        // Shift: arrows snap to 45°, frames, blurs and crops become squares.
         let shift = NSEvent.modifierFlags.contains(.shift)
 
         switch tool {
@@ -429,7 +429,7 @@ final class EditorModel {
             guard let index = selectedIndex, let snapshot = movingSnapshot else { return }
             let delta = CGVector(dx: point.x - lastPoint.x, dy: point.y - lastPoint.y)
             guard delta.dx != 0 || delta.dy != 0 else { return }
-            // Снимок «до» записываем один раз — на всё перетаскивание один шаг ⌘Z.
+            // Save the "before" snapshot once: one ⌘Z step for the whole drag.
             if !moveRecorded {
                 undoStack.append(snapshot)
                 redoStack.removeAll()
@@ -486,7 +486,7 @@ final class EditorModel {
         }
     }
 
-    // MARK: Текст
+    // MARK: Text
 
     private func startEditing(_ annotation: Annotation) {
         guard case let .text(origin, string) = annotation.shape else { return }
@@ -522,7 +522,7 @@ final class EditorModel {
         }
     }
 
-    // MARK: Обрезка
+    // MARK: Crop
 
     private func cropDragMode(at point: CGPoint, tolerance: CGFloat) -> CropDrag {
         guard let rect = cropDraft?.standardized else { return .create }
@@ -564,7 +564,7 @@ final class EditorModel {
         }
     }
 
-    /// Применяет рамку обрезки (при выходе из инструмента).
+    /// Applies the crop frame (when leaving the tool).
     private func applyCropDraft() {
         guard let draftRect = cropDraft else { return }
         cropDraft = nil
@@ -577,12 +577,12 @@ final class EditorModel {
         crop = newCrop
     }
 
-    /// «Обрезать» — применить и вернуться к прежнему инструменту.
+    /// "Crop": apply and return to the previous tool.
     func finishCrop() {
         tool = toolBeforeCrop == .crop ? .select : toolBeforeCrop
     }
 
-    /// Esc в режиме обрезки — выйти без изменений.
+    /// Esc while cropping: leave without changes.
     func cancelCrop() {
         cropDraft = crop ?? fullRect
         finishCrop()
@@ -592,7 +592,7 @@ final class EditorModel {
         cropDraft = fullRect
     }
 
-    /// Перед сохранением: дописать текст, применить обрезку.
+    /// Before saving: finish the text and apply the crop.
     func prepareForSave() {
         if isTyping { commitText() }
         if tool == .crop {
@@ -601,7 +601,7 @@ final class EditorModel {
         }
     }
 
-    // MARK: Помощники
+    // MARK: Helpers
 
     private func isMeaningful(_ annotation: Annotation) -> Bool {
         let minimum = unit * 3
@@ -637,11 +637,11 @@ final class EditorModel {
         return CGPoint(x: start.x + length * CGFloat(cos(angle)), y: start.y + length * CGFloat(sin(angle)))
     }
 
-    // MARK: Превью размытий
+    // MARK: Blur previews
 
-    /// Считает только изменившиеся области и не больше одного расчёта за раз:
-    /// пока идёт расчёт, новые изменения просто запоминаются,
-    /// а потом считается последнее состояние. Мак не греется.
+    /// Computes only the changed areas, one computation at a time:
+    /// changes that arrive meanwhile are just remembered,
+    /// and then the latest state is computed. The Mac stays cool.
     private func refreshPatches() {
         if rendering {
             renderAgain = true

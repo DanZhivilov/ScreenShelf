@@ -1,6 +1,6 @@
 import Foundation
 
-/// Регулярные выражения для приватности и денег.
+/// Regular expressions for privacy and money.
 enum Patterns {
     private static func make(_ pattern: String) -> NSRegularExpression {
         // swiftlint:disable:next force_try
@@ -15,7 +15,7 @@ enum Patterns {
     static let digitRun = make(#"\+?\d(?:[\s\-()]*\d){4,}"#)
     static let longToken = make(#"[A-Z0-9_\-]{16,}"#)
 
-    /// Что «Скрыть личное» закрывает на скрине: токены, почты, суммы, номера карт и телефонов.
+    /// What "Hide Private Info" covers: tokens, emails, amounts, card and phone numbers.
     static let sensitive: [NSRegularExpression] = [secretPrefix, email, amount, digitRun, longToken]
 
     private static let privacyOrder: [NSRegularExpression] = [
@@ -30,7 +30,7 @@ enum Patterns {
         regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: " ")
     }
 
-    /// Убирает всё, что не должно попасть в имя файла.
+    /// Removes everything that must not end up in a file name.
     static func scrubbed(_ text: String) -> String {
         privacyOrder.reduce(text) { removing($1, from: $0) }
     }

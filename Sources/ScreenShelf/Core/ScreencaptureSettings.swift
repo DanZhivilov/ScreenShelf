@@ -1,6 +1,6 @@
 import Foundation
 
-/// Читает, куда macOS сохраняет скриншоты. Ничего не меняет.
+/// Reads where macOS saves screenshots. Changes nothing.
 enum ScreencaptureSettings {
     static func currentFolder() -> URL {
         let fm = FileManager.default

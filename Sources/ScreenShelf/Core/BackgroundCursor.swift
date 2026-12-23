@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 
-// Недокументированные функции WindowServer (используются Hammerspoon и др.).
+// Undocumented WindowServer functions (also used by Hammerspoon and others).
 @_silgen_name("_CGSDefaultConnection")
 private func cgsDefaultConnection() -> UInt32
 
@@ -9,9 +9,9 @@ private func cgsDefaultConnection() -> UInt32
 private func cgsSetConnectionProperty(_ cid: UInt32, _ target: UInt32,
                                       _ key: CFString, _ value: CFTypeRef) -> Int32
 
-/// Разрешает менять курсор, когда приложение не активно.
-/// macOS по умолчанию запрещает это фоновым приложениям, а полочка
-/// специально не забирает фокус.
+/// Allows changing the cursor while the app is inactive.
+/// macOS forbids this for background apps by default, and the shelf
+/// deliberately never takes focus.
 enum BackgroundCursor {
     static func enable() {
         let cid = cgsDefaultConnection()

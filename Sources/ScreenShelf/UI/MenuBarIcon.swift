@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// Значок в строке меню: буква S на полке с ножками (+ точка, если есть новые скрины).
-/// Шаблонное изображение — macOS сама красит его под светлую/тёмную тему.
+/// Menu bar icon: the letter S on a shelf with legs (plus a dot for new screenshots).
+/// A template image, so macOS tints it for the light or dark appearance.
 enum MenuBarIcon {
     private static let image = make(description: "ScreenShelf")
     private static let withDot: [AppLanguage: NSImage] = {
@@ -22,7 +22,7 @@ enum MenuBarIcon {
             NSColor.black.setStroke()
             NSColor.black.setFill()
 
-            // Полка и ножки (координаты снизу вверх).
+            // Shelf and legs (coordinates go bottom to top).
             let shelf = NSBezierPath()
             shelf.lineWidth = 1.6
             shelf.lineCapStyle = .round
@@ -34,7 +34,7 @@ enum MenuBarIcon {
             shelf.line(to: NSPoint(x: 16, y: 0.8))
             shelf.stroke()
 
-            // Буква S — SF Pro Rounded, максимально жирная.
+            // The letter S: SF Pro Rounded, the heaviest weight.
             let base = NSFont.systemFont(ofSize: 14, weight: .black)
             let font = base.fontDescriptor.withDesign(.rounded)
                 .flatMap { NSFont(descriptor: $0, size: 14) } ?? base
@@ -56,7 +56,7 @@ enum MenuBarIcon {
     }
 }
 
-/// Значок в строке меню, следит за «новыми скринами».
+/// Menu bar icon that watches for new screenshots.
 struct MenuBarLabel: View {
     @Environment(AppState.self) private var state
 

@@ -4,12 +4,12 @@ import Security
 struct AvailableUpdate: Equatable, Sendable {
     let version: String
     let url: URL
-    /// «Что нового» — текст релиза на GitHub.
+    /// Release notes: the body of the GitHub release.
     let notes: String
 }
 
-/// Автообновление через GitHub Releases.
-/// В интернет уходит только запрос «какая последняя версия» — никаких данных.
+/// Automatic updates through GitHub Releases.
+/// The only request asks for the latest version. No user data is sent.
 enum Updater {
     static let repo = "DanZhivilov/ScreenShelf"
     static let assetName = "ScreenShelf.zip"
@@ -45,7 +45,7 @@ enum Updater {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
     }
 
-    /// "1.10" новее "1.9".
+    /// "1.10" is newer than "1.9".
     static func isNewer(_ a: String, than b: String) -> Bool {
         let pa = a.split(separator: ".").map { Int($0) ?? 0 }
         let pb = b.split(separator: ".").map { Int($0) ?? 0 }
@@ -67,9 +67,9 @@ enum Updater {
         let assets: [Asset]
     }
 
-    // MARK: Проверка
+    // MARK: Check
 
-    /// nil — у тебя последняя версия. Ошибка — не получилось спросить GitHub.
+    /// nil means this is the latest version. An error means GitHub couldn't be reached.
     static func checkLatest() async throws -> AvailableUpdate? {
         guard let api = URL(string: "https://api.github.com/repos/\(repo)/releases/latest") else { return nil }
         var request = URLRequest(url: api)
@@ -94,16 +94,16 @@ enum Updater {
         return AvailableUpdate(version: version, url: asset.browser_download_url, notes: release.body ?? "")
     }
 
-    // MARK: Установка
+    // MARK: Install
 
-    /// Скачивает новую версию, проверяет её и передаёт подмену маленькому скрипту,
-    /// который дождётся выхода приложения, заменит его и запустит заново.
-    /// После успешного возврата приложение нужно закрыть.
+    /// Downloads the new version, verifies it and hands the swap to a small script
+    /// that waits for the app to quit, replaces it and opens it again.
+    /// After a successful return the app must quit.
     static func install(_ update: AvailableUpdate) async throws {
         let fm = FileManager.default
         let currentApp = Bundle.main.bundleURL
 
-        // Запущено прямо из «Загрузок» (macOS спрятала копию) — подменять нечего.
+        // Running straight from Downloads (macOS uses a hidden copy): there is nothing to replace.
         guard !currentApp.path.contains("/AppTranslocation/") else { throw UpdateError.translocated }
         guard fm.isWritableFile(atPath: currentApp.deletingLastPathComponent().path) else { throw UpdateError.notWritable }
 
@@ -132,13 +132,13 @@ enum Updater {
             }
             guard let newApp = findApp(in: work.appendingPathComponent("unpacked")) else { throw UpdateError.noApp }
 
-            // Это точно ScreenShelf и точно новее?
+            // Is this really ScreenShelf, and really newer?
             guard let info = Bundle(url: newApp)?.infoDictionary,
                   info["CFBundleIdentifier"] as? String == Bundle.main.bundleIdentifier,
                   let newVersion = info["CFBundleShortVersionString"] as? String,
                   isNewer(newVersion, than: currentVersion) else { throw UpdateError.wrongApp }
 
-            // Подписано тем же сертификатом, что и текущая версия?
+            // Is it signed with the same certificate as the current version?
             guard signatureIsTrusted(newApp) else { throw UpdateError.badSignature }
 
             try startSwap(newApp: newApp, currentApp: currentApp, work: work)
@@ -148,8 +148,8 @@ enum Updater {
         }
     }
 
-    /// Подмена после выхода приложения. Старая версия убирается только когда новая уже на месте,
-    /// а если что-то пошло не так — возвращается обратно.
+    /// Swap after the app quits. The old version is removed only once the new one is in place,
+    /// and comes back if anything goes wrong.
     private static func startSwap(newApp: URL, currentApp: URL, work: URL) throws {
         let script = """
         new="$0"; dst="$1"; work="$2"; pid="$3"
@@ -176,11 +176,11 @@ enum Updater {
         try process.run()
     }
 
-    // MARK: Подпись
+    // MARK: Signature
 
-    /// Новая версия должна быть подписана тем же сертификатом, что и текущая.
-    /// Если текущая подписана без сертификата (ad-hoc, версии до перехода на постоянную подпись),
-    /// проверяем только, что подпись цела и файлы не испорчены.
+    /// The new version must be signed with the same certificate as the current one.
+    /// If the current one has no certificate (ad-hoc, versions before permanent signing),
+    /// only check that the signature is intact and the files aren't damaged.
     static func signatureIsTrusted(_ app: URL) -> Bool {
         var newCode: SecStaticCode?
         guard SecStaticCodeCreateWithPath(app as CFURL, [], &newCode) == errSecSuccess,
@@ -207,7 +207,7 @@ enum Updater {
         return !certificates.isEmpty
     }
 
-    // MARK: Вспомогательное
+    // MARK: Helpers
 
     private static func findApp(in dir: URL) -> URL? {
         guard let enumerator = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: nil) else { return nil }

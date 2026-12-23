@@ -27,8 +27,8 @@ struct ShelfView: View {
     static let headerHeight: CGFloat = 28
     static let footerHeight: CGFloat = 30
 
-    /// Высота всей полочки. Размер задаёт окно, а содержимое его заполняет —
-    /// поэтому при анимации они не могут разъехаться.
+    /// Height of the whole shelf. The window sets the size and the content fills it,
+    /// so they can't drift apart during animation.
     static func height(list: CGFloat) -> CGFloat {
         padding * 2 + headerHeight + footerHeight + sectionSpacing * 2 + list
     }
@@ -41,7 +41,7 @@ struct ShelfView: View {
             list
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 
-            // Плашка занимает место нижней строки, а не раздвигает полочку.
+            // The toast takes the place of the bottom row instead of expanding the shelf.
             ZStack {
                 if let toast = state.shelf.toast {
                     ToastRow(toast: toast) { state.shelf.runToastAction() }
@@ -68,7 +68,7 @@ struct ShelfView: View {
                     .allowsHitTesting(false)
             }
         }
-        // Брось картинку или видео на полочку — она останется под рукой.
+        // Drop an image or video on the shelf to keep it at hand.
         .onDrop(of: [.fileURL], isTargeted: Binding(
             get: { state.shelf.dropTargeted },
             set: { state.shelf.dropTargeted = $0 }
@@ -109,7 +109,7 @@ struct ShelfView: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .scrollIndicators(.automatic)
-            // Стрелки на клавиатуре — список едет за выбранным скрином.
+            // Arrow keys: the list follows the selected screenshot.
             .onChange(of: state.shelf.keyboardFocusID) { _, id in
                 guard let id else { return }
                 withAnimation(.easeInOut(duration: 0.15)) {
@@ -128,7 +128,7 @@ struct ShelfView: View {
         .animation(.easeInOut(duration: 0.2), value: items.isEmpty)
     }
 
-    /// Новый скрин съезжает сверху; удалённый тает на месте, а соседи смыкаются.
+    /// A new screenshot slides in from the top; a deleted one fades in place and its neighbors close up.
     private var cardTransition: AnyTransition {
         guard !reduceMotion else { return .opacity }
         return .asymmetric(
@@ -154,7 +154,7 @@ struct ShelfView: View {
                     }
                 }
             } else {
-                // На узкой полочке подписи не помещаются — остаются одни значки.
+                // Labels don't fit on a narrow shelf, so only icons remain.
                 ViewThatFits(in: .horizontal) {
                     selectionBar(selected, titles: true)
                     selectionBar(selected, titles: false)
@@ -259,9 +259,9 @@ struct ShelfView: View {
 }
 
 
-/// Плотность для тех, кому стекло слишком прозрачное. На 100% слоя нет — чистое системное стекло.
+/// Extra density for those who find the glass too transparent. At 100% there is no layer, just system glass.
 private struct ShelfDensity: View {
-    /// 1 — чистое стекло, 0 — непрозрачно.
+    /// 1 is clear glass, 0 is opaque.
     let transparency: Double
 
     var body: some View {
@@ -273,7 +273,7 @@ private struct ShelfDensity: View {
 }
 
 
-/// Плашка над нижней строкой: что произошло и, если можно, кнопка («Вернуть»).
+/// Toast above the bottom row: what happened and, if possible, a button (Undo).
 private struct ToastRow: View {
     let toast: ShelfToast
     let action: () -> Void

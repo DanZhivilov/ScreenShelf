@@ -5,7 +5,7 @@ struct MenuContent: View {
     @Environment(AppState.self) private var state
 
     var body: some View {
-        // Статус: работает ли приложение и за какой папкой следит.
+        // Status: whether the app is working and which folder it watches.
         if let problem = state.problem {
             Text("⚠︎ \(problem.text)")
             Button(tr("Попробовать снова", "Try Again")) { state.startWatching() }

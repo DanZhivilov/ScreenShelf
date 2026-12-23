@@ -23,8 +23,8 @@ enum FileOrganizer {
 
     static let archiveName = Phrase("Архив ScreenShelf", "ScreenShelf Archive")
 
-    /// Папка архива внутри папки скринов. Уже созданную используем при любом языке,
-    /// чтобы после переключения архив не разъехался на две папки.
+    /// Archive folder inside the screenshot folder. An existing one is reused in any language,
+    /// so switching languages doesn't split the archive in two.
     static func archiveFolder(in root: URL, language: AppLanguage) -> URL {
         let candidates = [archiveName.ru, archiveName.en].map { root.appendingPathComponent($0, isDirectory: true) }
         return candidates.first { fm.fileExists(atPath: $0.path) }

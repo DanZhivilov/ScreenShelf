@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Окно «Доступна ScreenShelf X»: что нового и три кнопки.
+/// The "ScreenShelf X is available" window: release notes and three buttons.
 struct UpdateView: View {
     @Environment(AppState.self) private var state
 
@@ -66,7 +66,7 @@ struct UpdateView: View {
         .frame(width: 460)
     }
 
-    /// Текст релиза с GitHub (поддерживает **жирный**, ссылки и переносы строк).
+    /// Release text from GitHub (supports **bold**, links and line breaks).
     private var notes: AttributedString {
         let raw = (state.availableUpdate?.notes ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let text = raw.isEmpty ? tr("Исправления и улучшения.", "Bug fixes and improvements.") : raw

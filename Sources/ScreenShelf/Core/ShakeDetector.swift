@@ -1,8 +1,8 @@
 import AppKit
 
-/// «Встряхни мышку, перетаскивая файл, — появится полочка».
-/// Слушает только перетаскивания в других приложениях (события приходят лишь пока зажата кнопка),
-/// в простое ничего не делает. Включается в настройках.
+/// "Shake the mouse while dragging a file and the shelf appears."
+/// Listens only to drags in other apps (events arrive only while the button is held)
+/// and does nothing when idle. Turned on in Settings.
 @MainActor
 final class ShakeDetector {
     static let shared = ShakeDetector()
@@ -36,7 +36,7 @@ final class ShakeDetector {
         guard abs(dx) > 4 else { return }
         let sign: CGFloat = dx > 0 ? 1 : -1
         if direction != 0, sign != direction {
-            // Смена направления — считаем, сколько их было за последние 0.6 с.
+            // Direction change: count how many happened in the last 0.6 s.
             let now = Date()
             reversals.append(now)
             reversals.removeAll { now.timeIntervalSince($0) > 0.6 }

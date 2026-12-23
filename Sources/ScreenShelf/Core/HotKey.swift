@@ -33,18 +33,18 @@ enum HotKeyPreset: String, CaseIterable, Identifiable {
     }
 }
 
-/// Готовые коды клавиш, чтобы не тянуть Carbon в остальной код.
+/// Ready-made key codes, so the rest of the code doesn't need Carbon.
 enum HotKeyCombo {
     static let cKey = UInt32(kVK_ANSI_C)
     static let optionShift = UInt32(optionKey | shiftKey)
 }
 
-/// Глобальный хоткей через Carbon: не требует разрешения «Универсальный доступ».
+/// Global hot key through Carbon: doesn't need the Accessibility permission.
 final class HotKey {
     private var hotKeyRef: EventHotKeyRef?
     private var handlerRef: EventHandlerRef?
     fileprivate let action: @MainActor () -> Void
-    /// Номер хоткея: у каждого свой, чтобы обработчики не срабатывали за соседей.
+    /// Hot key number, unique so that handlers don't fire for each other.
     fileprivate let id: UInt32
 
     init?(id: UInt32 = 1, keyCode: UInt32, modifiers: UInt32, action: @escaping @MainActor () -> Void) {
@@ -71,7 +71,7 @@ final class HotKey {
                     nil,
                     &pressed
                 )
-                // Чужой хоткей — пропускаем дальше, его обработает свой обработчик.
+                // Someone else's hot key: pass it on to its own handler.
                 guard status == noErr, pressed.id == hotKey.id else { return OSStatus(eventNotHandledErr) }
                 Task { @MainActor in
                     hotKey.action()

@@ -32,7 +32,7 @@ enum Namer {
         return limit([app, stamp])
     }
 
-    /// Крупные строки (заголовки) первыми, без стоп-слов и личных данных, 2–4 слова.
+    /// Large lines (headings) first, without stop words and private data, 2–4 words.
     static func keywords(from lines: [OCRLine], limit: Int = 4) -> [String] {
         let ordered = lines.enumerated()
             .sorted { a, b in
@@ -68,7 +68,7 @@ enum Namer {
         return false
     }
 
-    /// Нижний регистр, только буквы, цифры и одиночные дефисы.
+    /// Lowercase, only letters, digits and single hyphens.
     static func sanitize(_ text: String) -> String {
         var out = ""
         var lastWasDash = false
@@ -85,14 +85,14 @@ enum Namer {
         return out
     }
 
-    /// Ручное переименование: сохраняем как ввёл пользователь, убираем только опасные символы.
+    /// Manual rename: keep what the user typed, remove only unsafe characters.
     static func cleanManual(_ text: String) -> String {
         text.replacingOccurrences(of: "/", with: "-")
             .replacingOccurrences(of: ":", with: "-")
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// Склеивает части и обрезает до maxLength по границе слова.
+    /// Joins the parts and trims to maxLength at a word boundary.
     static func limit(_ parts: [String]) -> String {
         var parts = parts.map(sanitize).filter { !$0.isEmpty }
         var joined = parts.joined(separator: "-")

@@ -3,15 +3,15 @@ import Foundation
 import ImageIO
 import Vision
 
-/// «Скрыть личное»: находит на скрине номера карт и телефонов, почты, суммы и токены
-/// и закрывает их размытием. Всё на Маке, без сети. Результат — обычные правки редактора:
-/// оригинал остаётся в резервной копии, размытия можно подвинуть или убрать потом.
+/// "Hide Private Info": finds card and phone numbers, emails, amounts and tokens
+/// and blurs them. All on the Mac, no network. The result is regular editor edits:
+/// the original stays in a backup, and blurs can be moved or removed later.
 enum Redactor {
     enum Failure: Error { case read, render }
 
-    /// Скрывает личное и записывает результат поверх скрина. Возвращает, сколько областей скрыто.
+    /// Hides private info and writes the result over the screenshot. Returns the number of hidden areas.
     static func apply(itemID: UUID, url: URL) throws -> Int {
-        // Скрин уже правили — работаем с оригиналом и дополняем прошлые правки (как редактор).
+        // Already edited: work with the original and add to its previous edits (as the editor does).
         let original = EditBackup.originalURL(itemID)
         let previous = original != nil ? EditBackup.loadDocument(itemID) : nil
         let sourceURL = (previous != nil ? original : nil) ?? url
@@ -32,7 +32,7 @@ enum Redactor {
         }
         guard !fresh.isEmpty else { return 0 }
 
-        // Та же «единица» картинки, что в редакторе, — чтобы размытие выглядело одинаково.
+        // The same image "unit" as in the editor, so blurs look identical.
         let dpi = (loaded.properties[kCGImagePropertyDPIWidth] as? NSNumber)?.doubleValue ?? 72
         let density = max(1, CGFloat(dpi) / 72)
         let unit = max(density, min(size.width, size.height) / 900)
@@ -48,12 +48,12 @@ enum Redactor {
         return fresh.count
     }
 
-    /// Области с личными данными, в пикселях картинки размера pixelSize (начало — слева сверху).
+    /// Areas with private data, in pixels of an image of pixelSize (origin at the top left).
     static func sensitiveRects(in image: CGImage, pixelSize: CGSize) -> [CGRect] {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.recognitionLanguages = ["ru-RU", "en-US"]
-        // Цифры важнее слов: автозамена может «исправить» номер.
+        // Digits matter more than words: autocorrection could "fix" a number.
         request.usesLanguageCorrection = false
         let handler = VNImageRequestHandler(cgImage: image, options: [:])
         do {
@@ -73,7 +73,7 @@ enum Redactor {
                     guard let range = Range(match.range, in: text),
                           let box = try? candidate.boundingBox(for: range)?.boundingBox
                     else { continue }
-                    // Vision: доли кадра, ось Y вверх → пиксели, ось Y вниз.
+                    // Vision: frame fractions, Y axis up → pixels, Y axis down.
                     let rect = CGRect(
                         x: box.minX * pixelSize.width,
                         y: (1 - box.maxY) * pixelSize.height,
@@ -88,7 +88,7 @@ enum Redactor {
         return merged(rects)
     }
 
-    /// Пересекающиеся области (сумма и номер в одной строке) — в одну.
+    /// Merges overlapping areas (an amount and a number on one line).
     static func merged(_ rects: [CGRect]) -> [CGRect] {
         var result: [CGRect] = []
         for rect in rects {

@@ -2,9 +2,9 @@ import Foundation
 import NaturalLanguage
 import Translation
 
-/// Перевод текста со скрина системным переводчиком Apple, прямо на Маке.
-/// Любой текст → на язык интерфейса, а если он уже на нём — на второй язык.
-/// Работает с языками, которые уже скачаны в macOS (Настройки → Основные → Язык и регион → Языки перевода).
+/// Translates screenshot text with Apple's system translator, right on the Mac.
+/// Any text → the interface language, or the other language if it already matches.
+/// Works with languages already downloaded in macOS (Settings → General → Language & Region → Translation Languages).
 enum ScreenTranslator {
     enum Failure: PhraseError {
         case empty
@@ -29,7 +29,7 @@ enum ScreenTranslator {
         let targetName: String
     }
 
-    /// С какого языка на какой переводить (коды языков).
+    /// Which language to translate from and to (language codes).
     static func direction(detected: String, language: AppLanguage) -> (source: String, target: String) {
         let own = language.rawValue
         guard detected.hasPrefix(own) else { return (detected, own) }

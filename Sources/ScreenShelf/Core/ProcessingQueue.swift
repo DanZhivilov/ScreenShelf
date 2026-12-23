@@ -1,6 +1,6 @@
 import Foundation
 
-/// Строго последовательная обработка: один файл за раз.
+/// Strictly sequential processing: one file at a time.
 final class ProcessingQueue: @unchecked Sendable {
     private let continuation: AsyncStream<Job>.Continuation
     private let worker: Task<Void, Never>

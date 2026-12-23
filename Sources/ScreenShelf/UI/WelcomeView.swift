@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Приветствие при первом запуске: что это и как пользоваться.
+/// Welcome window on first launch: what this is and how to use it.
 struct WelcomeView: View {
     @Environment(AppState.self) private var state
 

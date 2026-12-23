@@ -5,34 +5,34 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-/// Обёртка, чтобы передать неизменяемые данные (CGImage и т.п.) в фоновую задачу.
+/// Wrapper for passing immutable data (CGImage and similar) to a background task.
 struct Unchecked<Value>: @unchecked Sendable {
     let value: Value
 }
 
-/// Всё, что сделано в редакторе, — чтобы при повторном открытии можно было продолжить.
+/// Everything done in the editor, so work can continue when it is reopened.
 struct EditDocument: Codable {
     var annotations: [Annotation] = []
     var background: BeautyStyle?
-    /// Обрезка (пиксели исходника, ось Y вниз). nil — без обрезки.
+    /// Crop (source pixels, Y axis down). nil means no crop.
     var crop: CGRect?
 }
 
-/// Сборка итоговой картинки и запись поверх исходного файла.
+/// Renders the final image and writes it over the source file.
 enum EditorRenderer {
-    // Движок Core Image живёт только пока открыт редактор, потом освобождается.
+    // The Core Image engine lives only while an editor is open.
     private static let lock = NSLock()
     nonisolated(unsafe) private static var sharedContext: CIContext?
     nonisolated(unsafe) private static var sessions = 0
 
-    /// Редактор открылся.
+    /// An editor was opened.
     static func beginSession() {
         lock.lock()
         sessions += 1
         lock.unlock()
     }
 
-    /// Редактор закрылся — когда закрыт последний, память движка возвращается системе.
+    /// An editor was closed. After the last one, the engine's memory goes back to the system.
     static func endSession() {
         lock.lock()
         sessions = max(0, sessions - 1)
@@ -54,7 +54,7 @@ enum EditorRenderer {
         return CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
     }
 
-    /// Полное изображение и его свойства (DPI и т.п.).
+    /// Full image and its properties (DPI and so on).
     static func load(_ url: URL) -> (image: CGImage, properties: [CFString: Any])? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
@@ -63,7 +63,7 @@ enum EditorRenderer {
         return (image, properties)
     }
 
-    /// Область в пикселях (ось Y вниз), обрезанная по краям картинки.
+    /// Area in pixels (Y axis down), clipped to the image bounds.
     static func clampedRect(_ raw: CGRect, in image: CGImage) -> CGRect? {
         let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
         let rect = raw.standardized.intersection(bounds).integral
@@ -71,8 +71,8 @@ enum EditorRenderer {
         return rect
     }
 
-    /// Эффект только внутри области: соседний текст не «протекает», края чёткие.
-    /// region — в координатах Core Image (ось Y вверх).
+    /// Effect inside the area only: nearby text doesn't bleed in and edges stay sharp.
+    /// region uses Core Image coordinates (Y axis up).
     private static func hidden(_ input: CIImage, region: CGRect, kind: BlurKind,
                                strength: Double, unit: CGFloat) -> CIImage {
         let source = input.cropped(to: region).clampedToExtent()
@@ -81,7 +81,7 @@ enum EditorRenderer {
         let amount = CGFloat(min(max(strength, 0), 1))
         switch kind {
         case .blur:
-            // На максимуме — гладкое пятно цвета, текст не угадать.
+            // At maximum strength: a smooth color patch, the text can't be guessed.
             let minimum = unit * 4
             let maximum = max(minimum, longSide * 0.3)
             let sigma = minimum + (maximum - minimum) * amount
@@ -97,7 +97,7 @@ enum EditorRenderer {
         }
     }
 
-    /// Кусочек для превью: считается только выделенная область, а не вся картинка.
+    /// Preview patch: only the selected area is computed, not the whole image.
     static func blurPatch(of image: CGImage, rect raw: CGRect, kind: BlurKind,
                           strength: Double, unit: CGFloat) -> (image: CGImage, rect: CGRect)? {
         guard let rect = clampedRect(raw, in: image) else { return nil }
@@ -110,7 +110,7 @@ enum EditorRenderer {
         return (patch, rect)
     }
 
-    /// Все размытия по очереди, в полном разрешении (для сохранения).
+    /// All blurs in order, at full resolution (for saving).
     static func applyBlurs(to image: CGImage, _ annotations: [Annotation], unit: CGFloat) -> CGImage {
         let blurs = annotations.filter(\.isBlur)
         guard !blurs.isEmpty else { return image }
@@ -130,7 +130,7 @@ enum EditorRenderer {
         return ciContext.createCGImage(output, from: extent, format: .RGBA8, colorSpace: rgbSpace(of: image)) ?? image
     }
 
-    /// Итог в полном разрешении: размытия, стрелки, рамки, линии, текст, обрезка и фон.
+    /// Full-resolution result: blurs, arrows, frames, lines, text, crop and background.
     static func render(base: CGImage, document: EditDocument, unit: CGFloat) -> CGImage? {
         let blurred = applyBlurs(to: base, document.annotations, unit: unit)
         let width = blurred.width
@@ -161,7 +161,7 @@ enum EditorRenderer {
 
     enum Failure: Error { case write }
 
-    /// Записывает картинку поверх файла: сначала во временный файл, потом атомарная замена.
+    /// Writes the image over the file: a temporary file first, then an atomic replace.
     static func write(_ image: CGImage, over url: URL, sourceProperties: [CFString: Any]) throws {
         let ext = url.pathExtension
         let type = UTType(filenameExtension: ext) ?? .png
@@ -190,7 +190,7 @@ enum EditorRenderer {
     }
 }
 
-/// Оригиналы до первой правки и «проект» правок — чтобы вернуть «как было» или продолжить.
+/// Originals from before the first edit plus the edit "project", to restore or continue later.
 enum EditBackup {
     private static var directory: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -209,12 +209,12 @@ enum EditBackup {
         FileManager.default.fileExists(atPath: url(for: id).path)
     }
 
-    /// Оригинал, если скрин уже правили.
+    /// The original, if the screenshot has been edited.
     static func originalURL(_ id: UUID) -> URL? {
         exists(id) ? url(for: id) : nil
     }
 
-    /// Сохраняет копию только перед первой правкой — дальше оригинал не перезаписывается.
+    /// Makes a copy only before the first edit, so the original is never overwritten.
     static func saveIfNeeded(_ id: UUID, from source: URL) throws {
         guard !exists(id) else { return }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -231,7 +231,7 @@ enum EditBackup {
         try? data.write(to: documentURL(for: id), options: .atomic)
     }
 
-    /// Возвращает оригинал на место текущего файла и удаляет копию.
+    /// Puts the original back in place of the current file and deletes the copy.
     static func restore(_ id: UUID, to destination: URL) throws {
         let temp = destination.deletingLastPathComponent()
             .appendingPathComponent(".screenshelf-restore-\(UUID().uuidString)")

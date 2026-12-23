@@ -1,11 +1,11 @@
 import AppKit
 import SwiftUI
 
-/// Цвет стекла полочки.
+/// Shelf glass color.
 enum ShelfTint: String, CaseIterable, Identifiable {
     case none, blue, purple, pink, orange, green, custom
 
-    /// Готовые цвета (кружки в настройках).
+    /// Preset colors (circles in Settings).
     static var presets: [ShelfTint] { [.none, .blue, .purple, .pink, .orange, .green] }
 
     var id: String { rawValue }
@@ -48,12 +48,12 @@ enum ShelfTint: String, CaseIterable, Identifiable {
 }
 
 extension ShapeStyle where Self == Color {
-    /// Второстепенный текст на стекле: системный .secondary на белом фоне слишком бледный.
+    /// Secondary text on glass: the system .secondary is too pale on a white background.
     static var glassSecondary: Color { .primary.opacity(0.62) }
 }
 
-/// Группа кнопок на стекле. «Уменьшить прозрачность» система учитывает сама.
-/// Группы с одним id перетекают друг в друга, когда меняется содержимое.
+/// A group of buttons on glass. The system handles Reduce Transparency itself.
+/// Groups with the same id morph into each other when their content changes.
 extension View {
     func glassGroup(_ id: String, in namespace: Namespace.ID) -> some View {
         padding(.horizontal, 6)
@@ -76,7 +76,7 @@ enum RelativeTime {
                 day.locale = today.locale
                 day.dateFormat = "d MMM, HH:mm"
             case .english:
-                // 12 или 24 часа — как выбрано в macOS.
+                // 12 or 24 hours, as set in macOS.
                 var components = Locale.Components(identifier: "en_US")
                 components.hourCycle = Locale.current.hourCycle
                 today.locale = Locale(components: components)
@@ -103,7 +103,7 @@ enum RelativeTime {
     }
 }
 
-/// «5 мин назад» — само обновляется раз в минуту, пока видно на экране.
+/// "5 min ago": updates once a minute while visible on screen.
 struct RelativeTimeText: View {
     let date: Date
     var prefix: String?
@@ -117,7 +117,7 @@ struct RelativeTimeText: View {
     }
 }
 
-/// Кнопка-значок: удобная зона нажатия и название для VoiceOver.
+/// Icon button: a comfortable click area and a name for VoiceOver.
 struct IconButton: View {
     let title: String
     let symbol: String

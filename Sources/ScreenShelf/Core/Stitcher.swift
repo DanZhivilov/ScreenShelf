@@ -3,22 +3,22 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-/// Склейка нескольких скринов в одну длинную картинку сверху вниз (переписки, длинные страницы).
-/// Экономно: сначала читаем только размеры, потом декодируем и рисуем кадры по одному.
+/// Stitches several screenshots into one long image, top to bottom (chats, long pages).
+/// Economical: reads only the sizes first, then decodes and draws images one at a time.
 enum Stitcher {
     enum Failure: Error { case read, draw, write }
 
-    /// Предел высоты результата в пикселях: дальше картинка пропорционально уменьшается.
+    /// Maximum result height in pixels; beyond it the image is scaled down.
     static let maxHeight = 16_000
-    /// Сколько скринов можно склеить за раз.
+    /// How many screenshots can be stitched at once.
     static let maxCount = 20
 
-    /// Создаёт рядом с первым скрином файл `<имя>-склейка.png` (`-stitched.png`) и возвращает его адрес.
+    /// Creates `<name>-stitched.png` (`-склейка.png` in Russian) next to the first screenshot and returns its URL.
     static func stitch(_ urls: [URL]) throws -> URL {
         let urls = Array(urls.prefix(maxCount))
         guard urls.count >= 2, let first = urls.first else { throw Failure.read }
 
-        // 1. Только размеры — без декодирования картинок.
+        // 1. Sizes only, without decoding the images.
         var sizes: [(width: Int, height: Int)] = []
         var dpiProperties: [CFString: Any] = [:]
         for (index, url) in urls.enumerated() {
@@ -50,7 +50,7 @@ enum Stitcher {
         else { throw Failure.draw }
         context.interpolationQuality = .high
 
-        // 2. Рисуем по одному кадру; узкие — по центру. В CG ось Y идёт вверх, поэтому начинаем сверху.
+        // 2. Draw one image at a time, narrow ones centered. In CG the Y axis points up, so start from the top.
         var top = canvasHeight
         for (index, url) in urls.enumerated() {
             let drawn: Bool = autoreleasepool {

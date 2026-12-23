@@ -1,15 +1,15 @@
 import Foundation
 
-/// Следит за папкой скриншотов через события файловой системы (без опроса).
-/// Реагирует только на новые файлы со стандартными именами macOS.
+/// Watches the screenshot folder through file system events (no polling).
+/// Reacts only to new files with standard macOS names.
 @MainActor
 final class InboxWatcher {
     static let supported: Set<String> = ["png", "jpg", "jpeg", "heic", "tiff", "mov", "mp4"]
     static let systemPrefixes = [
         "снимок экрана", "запись экрана", "screenshot", "screen shot", "screen recording",
     ]
-    /// Наши английские имена: screenshot-2026-…. У macOS после слова пробел или точка, а не дефис.
-    /// Без этой проверки мы бы принимали свои же файлы за новые скрины и переименовывали их по кругу.
+    /// Our own English names: screenshot-2026-…. macOS puts a space or a dot after the word, not a hyphen.
+    /// Without this check we would treat our own files as new screenshots and rename them in a loop.
     static let ownPrefix = Namer.fallbackApp.en + "-"
 
     private let url: URL
@@ -56,7 +56,7 @@ final class InboxWatcher {
         }
         source = src
         src.resume()
-        // Уже существующие файлы не трогаем — только новые.
+        // Leave existing files alone, handle only new ones.
         known = Set(Self.candidates(in: url).map(\.lastPathComponent))
         DebugLog.write("initial known: \(known.count)")
         return true

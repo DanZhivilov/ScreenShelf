@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Обычные окна (приветствие, настройки) для приложения без иконки в Dock.
+/// Regular windows (welcome, settings) for an app without a Dock icon.
 @MainActor
 final class WindowManager {
     static let shared = WindowManager()
@@ -9,10 +9,10 @@ final class WindowManager {
     private var windows: [String: NSWindow] = [:]
     private var guards: [String: CloseGuard] = [:]
     private var keyHandlers: [String: (NSEvent) -> Bool] = [:]
-    /// Как обновить заголовки открытого окна после смены языка.
+    /// How to refresh the titles of an open window after a language switch.
     private var retitlers: [String: () -> Void] = [:]
 
-    /// Содержимое окон SwiftUI перерисует сам, а заголовки и подписи вкладок — дело AppKit.
+    /// SwiftUI redraws window content itself, while titles and tab labels belong to AppKit.
     func languageChanged() {
         retitlers.values.forEach { $0() }
     }
@@ -31,7 +31,7 @@ final class WindowManager {
         }
         let hosting = NSHostingController(rootView: content())
         if toolbar {
-            // .toolbar и .searchable из SwiftUI попадают в настоящую панель окна.
+            // SwiftUI's .toolbar and .searchable go to the real window toolbar.
             hosting.sceneBridgingOptions = [.toolbars, .title]
         }
         let window = NSWindow(contentViewController: hosting)
@@ -49,7 +49,7 @@ final class WindowManager {
         present(window, id: id, shouldClose: shouldClose, onKey: onKey, onClose: onClose)
     }
 
-    /// Окно настроек: вкладки в панели, как в системных программах.
+    /// Settings window: tabs in the toolbar, as in system apps.
     func showTabs(id: String, title: Phrase, tabs: [(title: Phrase, item: NSTabViewItem)],
                   onClose: (() -> Void)? = nil) {
         if let window = windows[id] {
@@ -73,7 +73,7 @@ final class WindowManager {
         window.toolbarStyle = .preference
         retitlers[id] = { [weak window, weak controller] in
             guard let window, let controller else { return }
-            // До первого переключения вкладок в заголовке название окна, потом — название вкладки.
+            // Until the first tab switch the title is the window name, then the tab name.
             let showsWindowTitle = [title.ru, title.en].contains(window.title)
             labelTabs()
             let index = controller.selectedTabViewItemIndex
@@ -107,13 +107,13 @@ final class WindowManager {
                 self?.guards[id] = nil
                 self?.keyHandlers[id] = nil
                 self?.retitlers[id] = nil
-                // Слушатель больше не нужен — убираем, чтобы не копился.
+                // The observer is no longer needed, so remove it to avoid piling up.
                 if let token = observer.token {
                     NotificationCenter.default.removeObserver(token)
                     observer.token = nil
                 }
                 onClose?()
-                // Отпускаем содержимое окна (картинки редактора и т.п.) сразу после закрытия.
+                // Release the window content (editor images and so on) right after closing.
                 DispatchQueue.main.async {
                     window?.contentViewController = nil
                 }
@@ -124,12 +124,12 @@ final class WindowManager {
         window.makeKeyAndOrderFront(nil)
     }
 
-    /// Закрыть сразу, без вопросов.
+    /// Close at once, without questions.
     func close(id: String) {
         windows[id]?.close()
     }
 
-    /// Закрыть как красной кнопкой: окно может сначала спросить (см. shouldClose).
+    /// Close as with the red button: the window may ask first (see shouldClose).
     func requestClose(id: String) {
         windows[id]?.performClose(nil)
     }
@@ -142,13 +142,13 @@ final class WindowManager {
         return keyHandlers[id]?(event) ?? false
     }
 
-    // MARK: ⌘Q и ⌘W
+    // MARK: ⌘Q and ⌘W
 
     private var keyMonitor: Any?
 
-    /// ⌘Q и ⌘W закрывают только окно ScreenShelf (настройки, редактор, полочку),
-    /// а не всю программу. Выйти совсем — только через «Выйти» в меню значка.
-    /// Клавиши ловим по положению (Q/W), чтобы работало и на русской раскладке.
+    /// ⌘Q and ⌘W close only the ScreenShelf window (settings, editor, shelf),
+    /// not the whole app. To quit completely, use Quit in the menu bar icon's menu.
+    /// Keys are matched by position (Q/W), so they work on a Russian layout too.
     func installCloseShortcuts() {
         guard keyMonitor == nil else { return }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
@@ -160,12 +160,12 @@ final class WindowManager {
                 return handled ? nil : event
             }
             let closed = MainActor.assumeIsolated { WindowManager.shared.closeFrontWindow() }
-            // ⌘Q никогда не закрывает программу целиком; ⌘W без нашего окна — как обычно.
+            // ⌘Q never quits the whole app; ⌘W without our window works as usual.
             return (closed || isQuit) ? nil : event
         }
     }
 
-    /// Закрывает окно ScreenShelf, которое сейчас в фокусе.
+    /// Closes the ScreenShelf window that has focus.
     @discardableResult
     func closeFrontWindow() -> Bool {
         guard let key = NSApp.keyWindow else { return false }
@@ -181,7 +181,7 @@ final class WindowManager {
     }
 }
 
-/// Спрашивает окно, можно ли закрыться (красная кнопка, ⌘W, ⌘Q).
+/// Asks the window whether it can close (red button, ⌘W, ⌘Q).
 private final class CloseGuard: NSObject, NSWindowDelegate {
     private let shouldClose: () -> Bool
 
@@ -192,7 +192,7 @@ private final class CloseGuard: NSObject, NSWindowDelegate {
     func windowShouldClose(_ sender: NSWindow) -> Bool { shouldClose() }
 }
 
-/// Хранит токен подписки, чтобы снять её из самого обработчика.
+/// Holds the observer token so it can be removed from the handler itself.
 private final class ObserverToken {
     var token: NSObjectProtocol?
 }

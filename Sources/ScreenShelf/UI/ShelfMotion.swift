@@ -1,15 +1,15 @@
 import AppKit
 import QuartzCore
 
-/// Полочка вырастает из правого нижнего угла и уходит туда же.
-/// Пружина без отскока, по кадрам экрана; живёт только пока идёт анимация.
+/// The shelf grows from the bottom right corner and goes back there.
+/// A spring without bounce, driven by screen frames; it lives only during the animation.
 @MainActor
 final class ShelfMotion: NSObject {
     private weak var panel: NSPanel?
     private let view: NSView
     private var link: CADisplayLink?
     private var lastTime: CFTimeInterval = 0
-    /// 0 — спрятана, 1 — на месте.
+    /// 0 is hidden, 1 is in place.
     private var progress: CGFloat = 0
     private var velocity: CGFloat = 0
     private var target: CGFloat = 1
@@ -27,7 +27,7 @@ final class ShelfMotion: NSObject {
     func animate(to target: CGFloat, completion: (() -> Void)? = nil) {
         self.target = target
         self.completion = completion
-        guard link == nil else { return } // уже едем — просто разворачиваемся с той же скоростью
+        guard link == nil else { return } // already moving: just turn around at the same speed
         lastTime = 0
         let link = view.displayLink(target: self, selector: #selector(tick(_:)))
         link.add(to: .main, forMode: .common)
@@ -38,7 +38,7 @@ final class ShelfMotion: NSObject {
         let now = link.timestamp
         let step = lastTime == 0 ? link.duration : min(now - lastTime, 1.0 / 30)
         lastTime = now
-        // Критическое затухание: уходит чуть быстрее, чем появляется.
+        // Critical damping: leaves slightly faster than it appears.
         let omega = 2 * CGFloat.pi / (target == 1 ? 0.34 : 0.24)
         let offset = progress - target
         let decay = exp(-omega * CGFloat(step))
@@ -64,7 +64,7 @@ final class ShelfMotion: NSObject {
         guard let panel, let layer = view.layer else { return }
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let scale = reduceMotion ? 1 : Self.hiddenScale + (1 - Self.hiddenScale) * progress
-        // Масштаб относительно правого нижнего угла, где бы ни была опорная точка слоя.
+        // Scale relative to the bottom right corner, wherever the layer's anchor point is.
         let anchor = CGPoint(x: layer.anchorPoint.x * layer.bounds.width, y: layer.anchorPoint.y * layer.bounds.height)
         CATransaction.begin()
         CATransaction.setDisableActions(true)

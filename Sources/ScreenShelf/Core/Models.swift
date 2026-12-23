@@ -10,7 +10,7 @@ enum Category: String, CaseIterable, Codable, Identifiable, Sendable {
 
     var id: String { rawValue }
 
-    /// Для показа. rawValue сохраняется в файлы — его не меняем.
+    /// For display. rawValue is saved to files and must not change.
     var title: String {
         switch self {
         case .video: tr("Видео", "Video")
@@ -30,7 +30,7 @@ struct AppInfo: Equatable, Sendable {
 
 struct OCRLine: Equatable, Sendable {
     let text: String
-    /// Высота строки (доля высоты кадра). Крупный текст = заголовки.
+    /// Line height (fraction of the frame height). Large text means headings.
     let height: Double
 }
 
@@ -51,15 +51,15 @@ struct HistoryItem: Codable, Identifiable, Equatable, Sendable {
     var duration: Double?
     var failed: Bool = false
     var errorText: String?
-    /// Закреплён наверху полочки и не вытесняется новыми скринами (nil — у старых записей).
+    /// Pinned to the top of the shelf and never pushed out by new screenshots (nil in old records).
     var pinned: Bool?
-    /// Распознанный текст для поиска — без номеров карт, телефонов, почт и токенов.
+    /// Recognized text for search, without card numbers, phones, emails and tokens.
     var searchText: String?
 
-    /// Файл так и не дописался. В историю кладём русский вариант: по нему узнаём ошибку при показе.
+    /// The file never finished saving. History stores the Russian text, which identifies the error for display.
     static let unfinished = Phrase("Файл не дописался", "The file didn’t finish saving")
 
-    /// Причина ошибки на текущем языке. Тексты самой macOS показываем как есть.
+    /// Error reason in the current language. Messages from macOS are shown as is.
     var errorLine: String {
         guard let errorText else { return tr("Ошибка", "Error") }
         return errorText == Self.unfinished.ru ? Self.unfinished.text : errorText
@@ -69,15 +69,15 @@ struct HistoryItem: Codable, Identifiable, Equatable, Sendable {
 
     var displayName: String { currentURL.lastPathComponent }
     var baseName: String { currentURL.deletingPathExtension().lastPathComponent }
-    /// Имя для глаз: без расширения и дефисов. Файл на диске называется по-прежнему (см. displayName).
+    /// Name for display: no extension or hyphens. The file on disk keeps its name (see displayName).
     var title: String { Self.title(fromBase: baseName) }
 
     static func title(fromBase base: String) -> String {
-        // Дата и длительность из имени повторяют вторую строку карточки — убираем.
-        // Длительность бывает в обоих форматах: 1м20с и 1m20s.
+        // The date and duration in the name repeat the second line of the card, so drop them.
+        // Duration comes in both formats: 1м20с and 1m20s.
         var text = base.replacing(#/-\d{4}-\d{2}-\d{2}-\d{4}(-(\d+[чh])?(\d+[мm])?(\d+[сs])?)?(-\d+)?$/#, with: "")
         if text.isEmpty { text = base }
-        // Дефис между цифрами — часть даты или номера, остальные — просто пробелы.
+        // A hyphen between digits is part of a date or number, the rest are just spaces.
         text = text.replacing(#/(?<before>\D)-|-(?<after>\D)/#) { match in
             "\(match.output.before ?? "") \(match.output.after ?? "")"
         }
