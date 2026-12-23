@@ -9,3 +9,7 @@ publish.log
 diag.txt
 _patches/
 .env
+*.p12
+*.pem
+*.key
+.env.*

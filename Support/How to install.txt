@@ -1,0 +1,29 @@
+ScreenShelf: your screenshots, named and tidy
+=============================================
+
+You need a Mac with Apple silicon (M1 or later) and macOS 26 or later.
+
+
+THE EASY WAY
+
+Open Terminal (Command-Space, type "Terminal"), paste this line and press Return:
+
+curl -fsSL https://raw.githubusercontent.com/DanZhivilov/ScreenShelf/main/install.sh | bash
+
+
+FROM THIS ARCHIVE
+
+1. Drag ScreenShelf.app to your Applications folder.
+
+2. Open ScreenShelf. macOS will say it can't verify the developer, because
+   the app isn't notarized by Apple yet. Click Done.
+
+3. Go to System Settings > Privacy & Security, scroll down and click
+   Open Anyway next to ScreenShelf.
+
+4. When macOS asks for access to your screenshots folder, click Allow.
+
+The ScreenShelf icon appears on the right side of the menu bar.
+
+
+Help and source code: https://github.com/DanZhivilov/ScreenShelf

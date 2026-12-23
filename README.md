@@ -1,70 +1,115 @@
+<div align="center">
+
+<img src="ScreenShelf-icon.png" width="112" alt="ScreenShelf icon">
+
 # ScreenShelf
 
-<img src="ScreenShelf-icon.png" width="128" alt="ScreenShelf icon">
+**Your Mac screenshots, named and within reach.**
 
-**A macOS menu-bar app that keeps your screenshots tidy.**
+[![Latest release](https://img.shields.io/github/v/release/DanZhivilov/ScreenShelf?label=release)](https://github.com/DanZhivilov/ScreenShelf/releases/latest)
+![macOS 26+](https://img.shields.io/badge/macOS-26%2B-black?logo=apple)
+![Apple silicon](https://img.shields.io/badge/Apple%20silicon-M1%20or%20later-black)
 
-![Swift](https://img.shields.io/badge/Swift-F05138?logo=swift&logoColor=white) ![SwiftUI](https://img.shields.io/badge/SwiftUI-0D96F6?logo=swift&logoColor=white) ![Vision](https://img.shields.io/badge/Apple_Vision-000?logo=apple&logoColor=white) ![macOS 26](https://img.shields.io/badge/macOS_26+-000?logo=apple&logoColor=white)
+[Install](#install) · [Features](#features) · [Privacy](#privacy-and-security) · [FAQ](#faq)
 
-- **Smart names.** Every new screenshot and screen recording gets a meaningful name from the text in the image and the app it was taken in: `vscode-migration-error.png` instead of `Screenshot 2026-12-14 at 21.58.41.png`.
-- **Private by design.** Card numbers, phones, emails, amounts and tokens never end up in a file name. Text is recognized on-device and screenshots never leave your Mac. The only network call is a daily update check (can be turned off).
-- **The shelf.** Right after a screenshot, a Liquid Glass shelf pops up in the corner: drag the shot into Telegram, copy, rename or trash it.
-- **Multi-select.** Select several shots and drag or send them together.
-- **Pin and undo.** Pin important shots to the top (they never get pushed out), undo a delete in one click.
-- **Search and archive.** Find any shot by the text in it (personal data is never stored). Optionally move old unpinned shots into an archive folder — nothing is ever deleted.
-- **Hide private info in one click.** Card numbers, phones, emails, amounts and tokens on a screenshot get blurred automatically, as regular editor edits you can adjust later.
-- **Translate** the text on a screenshot with Apple's on-device translator.
-- **Quiet mode.** Optionally, the shelf won't pop up over full-screen video or presentations.
-- **Text and links.** Copy all the text from a screenshot, or open a link or QR code from it after a confirmation. All on-device.
-- **Customizable.** Glass color (6 presets or any from the palette), opacity, auto-hide from 1 to 60 seconds, with live preview while settings are open.
-- **Resizable.** Drag the top-left corner to make it wider and taller (up to 8 cards); double-click to reset.
-- **Lightweight.** No background polling, only file-system events. 0% CPU and zero wake-ups when idle; the app is 1.4 MB.
-- **English and Russian.** Switch the language in Settings → General; it changes instantly, no restart.
-- **One-click updates** with release notes.
+<img src="docs/images/shelf.png" width="660" alt="The ScreenShelf shelf in the corner of the screen with five named screenshots">
+
+</div>
+
+Take a screenshot as usual. ScreenShelf reads the text in it, gives the file a real name and puts it on a small shelf in the corner, ready to drag into any app.
+
+`Screenshot 2026-12-24 at 10.12.00 AM.png` → `notes-lemon-pasta-recipe-black.png`
 
 ## Install
 
-Requires an Apple Silicon Mac (M1–M5) and macOS 26 or later. Paste into Terminal:
+You need a **Mac with Apple silicon (M1 or later)** and **macOS 26 or later**.
 
-```
+Open Terminal, paste this line and press Return:
+
+```bash
 curl -fsSL https://raw.githubusercontent.com/DanZhivilov/ScreenShelf/main/install.sh | bash
 ```
 
-ScreenShelf installs into Applications and launches. Updates arrive automatically: the menu-bar icon shows "Update available".
+The [installer](install.sh) downloads the latest release, verifies its signature, copies ScreenShelf to Applications and opens it. It never asks for your password.
+
+<details>
+<summary><b>Install manually</b></summary>
+
+1. Download **ScreenShelf.zip** from the [latest release](https://github.com/DanZhivilov/ScreenShelf/releases/latest) and unzip it.
+2. Drag **ScreenShelf** to Applications and open it.
+3. macOS will say it can't verify the developer, because the app isn't notarized by Apple yet. Click **Done**, then go to **System Settings → Privacy & Security** and click **Open Anyway**.
+
+</details>
+
+On first launch, allow access to your screenshots folder when macOS asks. Then press <kbd>⌘</kbd><kbd>⇧</kbd><kbd>4</kbd> and try it.
+
+## Features
+
+- **Meaningful names.** Built from the text on the screenshot and the app you took it in.
+- **The shelf.** Drag, copy, rename, pin or delete a screenshot right after taking it. Select several to move them together.
+- **Hide private info.** Blur card numbers, phones, emails, amounts and tokens in one click.
+- **Editor.** Arrows, frames, text, crop, blur and backgrounds. Edits stay changeable and the original is kept.
+- **Search.** Find any screenshot by its name, app or the text on it.
+- **Copy and translate text.** Get the text, links and QR codes out of a screenshot.
+- **Keep on top.** Float a screenshot above other windows while you work.
+- **Screen recordings.** Named too, and easy to turn into a GIF.
+- **Light.** Reacts to file system events instead of polling, so it uses no CPU when idle.
+- **English and Russian.** Switch any time in Settings → General.
+
+| History | Editor |
+|---|---|
+| ![History window with a grid of named screenshots](docs/images/history.png) | ![Editor with a customer phone number hidden](docs/images/editor.png) |
+
+## Shortcuts
+
+| Action | Result |
+|---|---|
+| <kbd>⌘</kbd><kbd>⇧</kbd><kbd>3</kbd> / <kbd>4</kbd> / <kbd>5</kbd> | Take a screenshot or recording; the shelf appears |
+| <kbd>⌥</kbd><kbd>⇧</kbd><kbd>S</kbd> | Show or hide the shelf |
+| <kbd>⌥</kbd><kbd>⇧</kbd><kbd>C</kbd> | Copy the latest screenshot (turn on in Settings) |
+| Click the image / the name | Select / rename |
+| Double-click | Open |
+| Right-click | All actions |
+| Drag the top-left corner | Resize the shelf |
+
+## Privacy and security
+
+- **Your screenshots stay on your Mac.** Text recognition and translation run on the device with Apple frameworks.
+- **No account, analytics or ads.**
+- **One network request:** ScreenShelf asks GitHub for the latest version once a day. You can turn this off in Settings. Updates are downloaded from GitHub only when you choose to install them.
+- **Private data stays out of file names.** Card numbers, phones, emails, amounts and tokens are filtered out. Detection is automatic and can miss something, so check before you share.
+- **Updates are verified.** An update is installed only if it's signed with the same certificate as your current version.
+- **No third-party code.** Only Apple frameworks.
+
+Found a vulnerability? See [SECURITY.md](SECURITY.md).
+
+## FAQ
+
+**Why does macOS warn me when I install manually?**
+The app is signed, but not notarized by Apple yet. The Terminal installer checks the signature for you.
+
+**Where are my screenshots?**
+In the same folder where macOS saves them. To change it, press <kbd>⌘</kbd><kbd>⇧</kbd><kbd>5</kbd> → Options → Save to, then reopen ScreenShelf.
+
+**Can I get the original name back?**
+Yes. Right-click the screenshot → Restore Original Name.
+
+**How do I uninstall it?**
+Quit ScreenShelf from the menu bar and move it from Applications to the Trash. Your screenshots stay where they are. The history and backups of edited originals are in `~/Library/Application Support/ScreenShelf`.
 
 ## Build from source
 
-Only Command Line Tools are needed (no full Xcode): `xcode-select --install`.
+You need the Command Line Tools (`xcode-select --install`), not the full Xcode.
 
-```
+```bash
 git clone https://github.com/DanZhivilov/ScreenShelf.git
 cd ScreenShelf
+swift test
 bash build.sh --run
 ```
 
-## Usage
+ScreenShelf is a Swift package built with SwiftUI, AppKit and Vision.
 
-| Action | What it does |
-|---|---|
-| ⌘⇧3 / ⌘⇧4 / ⌘⇧5 | Take a screenshot: the shelf pops up, the file is renamed |
-| Click the name | Rename |
-| Click the image | Select (multiple allowed) |
-| Double-click | Open |
-| Drag | Drag file(s) into any app |
-| Right-click | Show in Finder, Pin to Top, Keep on Top, Color Picker, Hide Private Info, Copy Text, Translate Text, Open Link or QR Code, Edit, Restore Original Name |
-| Buttons on hover | Edit, Copy, Move to Trash, More |
-| Select shots → ⋯ button | Keep on Top or Make PDF |
-| Move to Trash → Undo | Bring the screenshot back |
-| Magnifier in the header | Search all history by name, app or text on the screenshot |
-| Grid button / Screenshot History… in the menu | History window: all shots in a grid with search and filters |
-| ⌥⇧C (turn on in Settings) | Copy the latest screenshot without opening the shelf |
-| ⌥⇧S | Show / hide the shelf |
-| Top-left corner | Resize the shelf |
+## Feedback
 
-ScreenShelf watches the folder where macOS saves screenshots. To change it: ⌘⇧5 → Options → Save to, then reopen ScreenShelf.
-
-## How it works
-
-Swift + SwiftUI as a Swift Package, no Xcode project. Text recognition with Vision, the shelf is an `NSPanel` with `glassEffect`. Tests: `swift test`.
-
-The app UI is in English and Russian. On first launch it follows your system language; change it any time in Settings → General → Language. The Finder Services items always follow the macOS language.
+Found a bug or have an idea? [Open an issue](https://github.com/DanZhivilov/ScreenShelf/issues/new/choose). Please hide anything private in screenshots you attach.
