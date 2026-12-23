@@ -9,6 +9,18 @@ enum Category: String, CaseIterable, Codable, Identifiable, Sendable {
     case other = "Прочее"
 
     var id: String { rawValue }
+
+    /// Для показа. rawValue сохраняется в файлы — его не меняем.
+    var title: String {
+        switch self {
+        case .video: tr("Видео", "Video")
+        case .code: tr("Код", "Code")
+        case .chats: tr("Переписки", "Chats")
+        case .money: tr("Деньги", "Money")
+        case .social: tr("Соцсети", "Social")
+        case .other: tr("Прочее", "Other")
+        }
+    }
 }
 
 struct AppInfo: Equatable, Sendable {
@@ -44,6 +56,15 @@ struct HistoryItem: Codable, Identifiable, Equatable, Sendable {
     /// Распознанный текст для поиска — без номеров карт, телефонов, почт и токенов.
     var searchText: String?
 
+    /// Файл так и не дописался. В историю кладём русский вариант: по нему узнаём ошибку при показе.
+    static let unfinished = Phrase("Файл не дописался", "The file didn’t finish saving")
+
+    /// Причина ошибки на текущем языке. Тексты самой macOS показываем как есть.
+    var errorLine: String {
+        guard let errorText else { return tr("Ошибка", "Error") }
+        return errorText == Self.unfinished.ru ? Self.unfinished.text : errorText
+    }
+
     var isPinned: Bool { pinned == true }
 
     var displayName: String { currentURL.lastPathComponent }
@@ -53,7 +74,8 @@ struct HistoryItem: Codable, Identifiable, Equatable, Sendable {
 
     static func title(fromBase base: String) -> String {
         // Дата и длительность из имени повторяют вторую строку карточки — убираем.
-        var text = base.replacing(#/-\d{4}-\d{2}-\d{2}-\d{4}(-(\d+ч)?(\d+м)?(\d+с)?)?(-\d+)?$/#, with: "")
+        // Длительность бывает в обоих форматах: 1м20с и 1m20s.
+        var text = base.replacing(#/-\d{4}-\d{2}-\d{2}-\d{4}(-(\d+[чh])?(\d+[мm])?(\d+[сs])?)?(-\d+)?$/#, with: "")
         if text.isEmpty { text = base }
         // Дефис между цифрами — часть даты или номера, остальные — просто пробелы.
         text = text.replacing(#/(?<before>\D)-|-(?<after>\D)/#) { match in

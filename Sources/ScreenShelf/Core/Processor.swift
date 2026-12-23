@@ -18,7 +18,7 @@ enum Processor {
 
         guard ready else {
             return failed(source, originalName: originalName, date: date, isVideo: isVideo,
-                          reason: "Файл не дописался")
+                          reason: HistoryItem.unfinished.ru)
         }
 
         var lines: [OCRLine] = []

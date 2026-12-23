@@ -3,19 +3,22 @@ import NaturalLanguage
 import Translation
 
 /// Перевод текста со скрина системным переводчиком Apple, прямо на Маке.
-/// Русский текст → на английский, любой другой → на русский.
+/// Любой текст → на язык интерфейса, а если он уже на нём — на второй язык.
 /// Работает с языками, которые уже скачаны в macOS (Настройки → Основные → Язык и регион → Языки перевода).
 enum ScreenTranslator {
-    enum Failure: LocalizedError {
+    enum Failure: PhraseError {
         case empty
         case languagesMissing
 
-        var errorDescription: String? {
+        var phrase: Phrase {
             switch self {
             case .empty:
-                return "Текста на скрине не нашлось"
+                return Phrase("Текста на скрине не нашлось", "No text found in this screenshot")
             case .languagesMissing:
-                return "Скачай языки для перевода: Системные настройки → Основные → Язык и регион → Языки перевода"
+                return Phrase(
+                    "Скачай языки для перевода: Системные настройки → Основные → Язык и регион → Языки перевода",
+                    "Download the languages first: System Settings → General → Language & Region → Translation Languages"
+                )
             }
         }
     }
@@ -26,13 +29,19 @@ enum ScreenTranslator {
         let targetName: String
     }
 
-    static func translate(_ text: String) async throws -> Result {
+    /// С какого языка на какой переводить (коды языков).
+    static func direction(detected: String, language: AppLanguage) -> (source: String, target: String) {
+        let own = language.rawValue
+        guard detected.hasPrefix(own) else { return (detected, own) }
+        return (own, language.other.rawValue)
+    }
+
+    static func translate(_ text: String, language: AppLanguage) async throws -> Result {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw Failure.empty }
 
         let detected = NLLanguageRecognizer.dominantLanguage(for: trimmed)?.rawValue ?? "en"
-        let sourceCode = detected.hasPrefix("ru") ? "ru" : detected
-        let targetCode = sourceCode == "ru" ? "en" : "ru"
+        let (sourceCode, targetCode) = direction(detected: detected, language: language)
         let source = Locale.Language(identifier: sourceCode)
         let target = Locale.Language(identifier: targetCode)
 
@@ -41,7 +50,7 @@ enum ScreenTranslator {
 
         let session = TranslationSession(installedSource: source, target: target)
         let response = try await session.translate(trimmed)
-        let names = Locale(identifier: "ru")
+        let names = Locale(identifier: language.rawValue)
         return Result(
             text: response.targetText,
             sourceName: names.localizedString(forLanguageCode: sourceCode) ?? sourceCode,

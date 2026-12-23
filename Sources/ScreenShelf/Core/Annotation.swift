@@ -9,13 +9,13 @@ enum EditorTool: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .select: return "Выделить и двигать"
-        case .blur: return "Скрыть"
-        case .arrow: return "Стрелка"
-        case .rect: return "Рамка"
-        case .pen: return "Карандаш"
-        case .text: return "Текст"
-        case .crop: return "Обрезка"
+        case .select: return tr("Выделить и двигать", "Select and move")
+        case .blur: return tr("Скрыть", "Hide")
+        case .arrow: return tr("Стрелка", "Arrow")
+        case .rect: return tr("Рамка", "Rectangle")
+        case .pen: return tr("Карандаш", "Pencil")
+        case .text: return tr("Текст", "Text")
+        case .crop: return tr("Обрезка", "Crop")
         }
     }
 
@@ -66,8 +66,8 @@ enum BlurKind: String, CaseIterable, Identifiable, Codable {
 
     var title: String {
         switch self {
-        case .blur: return "Размытие"
-        case .pixelate: return "Пиксели"
+        case .blur: return tr("Размытие", "Blur")
+        case .pixelate: return tr("Пиксели", "Pixels")
         }
     }
 }
@@ -96,13 +96,13 @@ enum InkColor: String, CaseIterable, Identifiable, Codable {
 
     var title: String {
         switch self {
-        case .red: return "Красный"
-        case .orange: return "Оранжевый"
-        case .yellow: return "Жёлтый"
-        case .green: return "Зелёный"
-        case .blue: return "Синий"
-        case .white: return "Белый"
-        case .black: return "Чёрный"
+        case .red: return tr("Красный", "Red")
+        case .orange: return tr("Оранжевый", "Orange")
+        case .yellow: return tr("Жёлтый", "Yellow")
+        case .green: return tr("Зелёный", "Green")
+        case .blue: return tr("Синий", "Blue")
+        case .white: return tr("Белый", "White")
+        case .black: return tr("Чёрный", "Black")
         }
     }
 }
@@ -142,9 +142,9 @@ enum InkWidth: Int, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .thin: return "Тонкая"
-        case .medium: return "Средняя"
-        case .thick: return "Толстая"
+        case .thin: return tr("Тонкая", "Thin")
+        case .medium: return tr("Средняя", "Medium")
+        case .thick: return tr("Толстая", "Thick")
         }
     }
 }

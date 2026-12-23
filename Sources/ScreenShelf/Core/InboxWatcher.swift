@@ -8,6 +8,9 @@ final class InboxWatcher {
     static let systemPrefixes = [
         "снимок экрана", "запись экрана", "screenshot", "screen shot", "screen recording",
     ]
+    /// Наши английские имена: screenshot-2026-…. У macOS после слова пробел или точка, а не дефис.
+    /// Без этой проверки мы бы принимали свои же файлы за новые скрины и переименовывали их по кругу.
+    static let ownPrefix = Namer.fallbackApp.en + "-"
 
     private let url: URL
     private let onNewFiles: ([URL]) -> Void
@@ -80,6 +83,7 @@ final class InboxWatcher {
     static func isSystemCapture(_ url: URL) -> Bool {
         let name = url.lastPathComponent.lowercased()
         guard !name.hasPrefix("."), supported.contains(url.pathExtension.lowercased()) else { return false }
+        guard !name.hasPrefix(ownPrefix) else { return false }
         return systemPrefixes.contains { name.hasPrefix($0) }
     }
 

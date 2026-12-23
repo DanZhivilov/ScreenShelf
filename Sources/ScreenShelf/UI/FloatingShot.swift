@@ -67,7 +67,6 @@ final class FloatingShotController {
             view.fileURL = url
             view.imageScaling = .scaleProportionallyUpOrDown
             view.picking = pickColor
-            view.setAccessibilityLabel("Скрин поверх всех окон")
             document.addSubview(view)
         }
 
@@ -164,6 +163,10 @@ final class FloatingShotView: NSImageView {
     /// Пиксели картинки — создаются при первом клике пипеткой, живут пока открыто окно.
     private var bitmap: NSBitmapImageRep?
 
+    override func accessibilityLabel() -> String? {
+        tr("Скрин поверх всех окон", "Screenshot kept on top")
+    }
+
     override var mouseDownCanMoveWindow: Bool { !picking }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
@@ -186,20 +189,20 @@ final class FloatingShotView: NSImageView {
 
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = NSMenu()
-        menu.addItem(item("Копировать", #selector(copyImage)))
-        menu.addItem(item("Показать в Finder", #selector(revealFile)))
-        let pipette = item("Пипетка цвета", #selector(togglePicking))
+        menu.addItem(item(tr("Копировать", "Copy"), #selector(copyImage)))
+        menu.addItem(item(tr("Показать в Finder", "Show in Finder"), #selector(revealFile)))
+        let pipette = item(tr("Пипетка цвета", "Color Picker"), #selector(togglePicking))
         pipette.state = picking ? .on : .off
         menu.addItem(pipette)
         menu.addItem(.separator())
-        for (title, value) in [("Прозрачность 100%", 1.0), ("Прозрачность 70%", 0.7), ("Прозрачность 40%", 0.4)] {
+        for (title, value) in [(tr("Прозрачность 100%", "Opacity 100%"), 1.0), (tr("Прозрачность 70%", "Opacity 70%"), 0.7), (tr("Прозрачность 40%", "Opacity 40%"), 0.4)] {
             let entry = item(title, #selector(setOpacity(_:)))
             entry.representedObject = value
             entry.state = abs((window?.alphaValue ?? 1) - CGFloat(value)) < 0.01 ? .on : .off
             menu.addItem(entry)
         }
         menu.addItem(.separator())
-        menu.addItem(item("Закрыть", #selector(closeWindow)))
+        menu.addItem(item(tr("Закрыть", "Close"), #selector(closeWindow)))
         return menu
     }
 
@@ -252,7 +255,7 @@ final class FloatingShotView: NSImageView {
         )
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(hex, forType: .string)
-        AppState.shared.shelf.showToast("Цвет \(hex) скопирован", symbol: "eyedropper")
+        AppState.shared.shelf.showToast(Phrase("Цвет \(hex) скопирован", "Color \(hex) copied"), symbol: "eyedropper")
     }
 
     @objc private func closeWindow() {

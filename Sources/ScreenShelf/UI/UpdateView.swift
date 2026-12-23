@@ -12,16 +12,18 @@ struct UpdateView: View {
                     .resizable()
                     .frame(width: 64, height: 64)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Доступна ScreenShelf \(state.availableUpdate?.version ?? "")")
+                    Text(tr("Доступна ScreenShelf \(state.availableUpdate?.version ?? "")",
+                            "ScreenShelf \(state.availableUpdate?.version ?? "") Is Available"))
                         .font(.system(size: 18, weight: .bold))
-                    Text("У тебя версия \(state.currentVersion). Настройки и скрины сохранятся.")
+                    Text(tr("У тебя версия \(state.currentVersion). Настройки и скрины сохранятся.",
+                            "You have version \(state.currentVersion). Settings and screenshots are kept."))
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
             }
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("Что нового")
+                Text(tr("Что нового", "What’s New"))
                     .font(.headline)
                 ScrollView {
                     Text(notes)
@@ -34,7 +36,7 @@ struct UpdateView: View {
             }
 
             if let error = state.updateInstallError {
-                Label(error, systemImage: "exclamationmark.triangle.fill")
+                Label(error.text, systemImage: "exclamationmark.triangle.fill")
                     .font(.callout)
                     .foregroundStyle(.red)
             }
@@ -43,15 +45,15 @@ struct UpdateView: View {
                 if state.installingUpdate {
                     ProgressView()
                         .controlSize(.small)
-                    Text("Скачиваю и устанавливаю… ScreenShelf сам перезапустится.")
+                    Text(tr("Скачиваю и устанавливаю… ScreenShelf сам перезапустится.", "Downloading and installing… ScreenShelf will reopen by itself."))
                         .foregroundStyle(.secondary)
                     Spacer()
                 } else {
-                    Button("Пропустить") { state.skipUpdate() }
+                    Button(tr("Пропустить", "Skip This Version")) { state.skipUpdate() }
                     Spacer()
-                    Button("Напомнить позже") { state.remindLater() }
+                    Button(tr("Напомнить позже", "Remind Me Later")) { state.remindLater() }
                         .keyboardShortcut(.cancelAction)
-                    Button(state.updateInstallError == nil ? "Установить" : "Попробовать снова") {
+                    Button(state.updateInstallError == nil ? tr("Установить", "Install") : tr("Попробовать снова", "Try Again")) {
                         state.installUpdate()
                     }
                     .buttonStyle(.borderedProminent)
@@ -67,7 +69,7 @@ struct UpdateView: View {
     /// Текст релиза с GitHub (поддерживает **жирный**, ссылки и переносы строк).
     private var notes: AttributedString {
         let raw = (state.availableUpdate?.notes ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let text = raw.isEmpty ? "Исправления и улучшения." : raw
+        let text = raw.isEmpty ? tr("Исправления и улучшения.", "Bug fixes and improvements.") : raw
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
     }

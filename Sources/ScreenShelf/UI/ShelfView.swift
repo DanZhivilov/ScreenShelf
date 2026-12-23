@@ -119,7 +119,7 @@ struct ShelfView: View {
         }
         .overlay {
             if items.isEmpty {
-                Text(state.shelf.searching && !state.shelf.query.isEmpty ? "Ничего не нашлось" : "Скринов пока нет")
+                Text(state.shelf.searching && !state.shelf.query.isEmpty ? tr("Ничего не нашлось", "No results") : tr("Скринов пока нет", "No screenshots yet"))
                     .font(.system(size: 12))
                     .foregroundStyle(.glassSecondary)
                     .transition(.opacity)
@@ -146,11 +146,11 @@ struct ShelfView: View {
                     Button {
                         state.openRoot()
                     } label: {
-                        Label("Открыть папку", systemImage: "folder")
+                        Label(tr("Открыть папку", "Open Folder"), systemImage: "folder")
                     }
                     Spacer()
                     if state.readyShelfItems.count > 1 {
-                        Button("Выбрать все") { state.selectAll() }
+                        Button(tr("Выбрать все", "Select All")) { state.selectAll() }
                     }
                 }
             } else {
@@ -172,17 +172,17 @@ struct ShelfView: View {
 
     private func selectionBar(_ selected: [HistoryItem], titles: Bool) -> some View {
         HStack(spacing: titles ? 12 : 4) {
-            Text("Выбрано: \(selected.count)")
+            Text(tr("Выбрано: \(selected.count)", "\(selected.count) selected"))
                 .foregroundStyle(Color.primary)
                 .fixedSize()
             Spacer(minLength: 8)
             if selected.contains(where: { !$0.isVideo }) {
                 Menu {
-                    Button("Шпаргалка поверх окон") {
+                    Button(tr("Шпаргалка поверх окон", "Keep on Top")) {
                         let images = selected.filter { !$0.isVideo }.sorted { $0.date < $1.date }
                         FloatingShotController.shared.show(images.map(\.currentURL))
                     }
-                    Button("Собрать в PDF") { state.exportPDF(selected) }
+                    Button(tr("Собрать в PDF", "Make PDF")) { state.exportPDF(selected) }
                 } label: {
                     Image(systemName: "ellipsis.circle")
                         .frame(width: 24, height: 22)
@@ -190,48 +190,48 @@ struct ShelfView: View {
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .fixedSize()
-                .help("Шпаргалка поверх окон или PDF")
-                .accessibilityLabel("Ещё: шпаргалка или PDF")
+                .help(tr("Шпаргалка поверх окон или PDF", "Keep on top or make a PDF"))
+                .accessibilityLabel(tr("Ещё: шпаргалка или PDF", "More: keep on top or make a PDF"))
             }
             if titles {
                 Button { state.share(selected) } label: {
-                    Label("Отправить", systemImage: "square.and.arrow.up").fixedSize()
+                    Label(tr("Отправить", "Share"), systemImage: "square.and.arrow.up").fixedSize()
                 }
                 Button { copySelected(selected) } label: {
-                    Label("Копировать", systemImage: "doc.on.doc").fixedSize()
+                    Label(tr("Копировать", "Copy"), systemImage: "doc.on.doc").fixedSize()
                 }
             } else {
-                IconButton(title: "Отправить", symbol: "square.and.arrow.up") { state.share(selected) }
-                IconButton(title: "Копировать", symbol: "doc.on.doc") { copySelected(selected) }
+                IconButton(title: tr("Отправить", "Share"), symbol: "square.and.arrow.up") { state.share(selected) }
+                IconButton(title: tr("Копировать", "Copy"), symbol: "doc.on.doc") { copySelected(selected) }
             }
-            IconButton(title: "Снять выделение", symbol: "xmark.circle") { state.shelf.selection = [] }
+            IconButton(title: tr("Снять выделение", "Deselect all"), symbol: "xmark.circle") { state.shelf.selection = [] }
         }
     }
 
     private func copySelected(_ selected: [HistoryItem]) {
         state.copyFiles(selected)
-        state.shelf.showToast("Скопировано: \(selected.count)", symbol: "doc.on.doc")
+        state.shelf.showToast(Phrase("Скопировано: \(selected.count)", "\(selected.count) copied"), symbol: "doc.on.doc")
     }
 
     private var header: some View {
         HStack(spacing: 2) {
             if state.shelf.searching {
-                TextField("Поиск", text: queryBinding)
+                TextField(tr("Поиск", "Search"), text: queryBinding)
                     .textFieldStyle(.plain)
                     .foregroundStyle(Color.primary)
                     .font(.system(size: 14))
                     .focused($searchFocused)
                     .onExitCommand { state.shelf.endSearch() }
             } else {
-                Text("Скрины")
+                Text(tr("Скрины", "Screenshots"))
                     .foregroundStyle(Color.primary)
                     .font(.system(size: 15, weight: .semibold))
                 Spacer()
             }
             IconButton(
-                title: state.shelf.searching ? "Закрыть поиск" : "Поиск",
+                title: state.shelf.searching ? tr("Закрыть поиск", "Close search") : tr("Поиск", "Search"),
                 symbol: state.shelf.searching ? "xmark.circle.fill" : "magnifyingglass",
-                help: state.shelf.searching ? "Закрыть поиск" : "Поиск по имени и тексту на скринах — ⌘F"
+                help: state.shelf.searching ? tr("Закрыть поиск", "Close search") : tr("Поиск по имени и тексту на скринах — ⌘F", "Search names and text in screenshots — ⌘F")
             ) {
                 if state.shelf.searching {
                     state.shelf.endSearch()
@@ -239,16 +239,16 @@ struct ShelfView: View {
                     state.shelf.beginSearch()
                 }
             }
-            IconButton(title: "История скринов", symbol: "square.grid.2x2", help: "Все скрины — История") {
+            IconButton(title: tr("История скринов", "Screenshot history"), symbol: "square.grid.2x2", help: tr("Все скрины — История", "All screenshots — History")) {
                 state.showHistory()
             }
             IconButton(
-                title: state.shelf.pinned ? "Открепить полочку" : "Закрепить полочку",
+                title: state.shelf.pinned ? tr("Открепить полочку", "Unpin the shelf") : tr("Закрепить полочку", "Pin the shelf"),
                 symbol: state.shelf.pinned ? "pin.fill" : "pin"
             ) {
                 state.shelf.pinned.toggle()
             }
-            IconButton(title: "Скрыть полочку", symbol: "xmark") { state.shelf.hide() }
+            IconButton(title: tr("Скрыть полочку", "Hide the shelf"), symbol: "xmark") { state.shelf.hide() }
         }
         .buttonStyle(.plain)
         .font(.system(size: 13))
@@ -283,14 +283,14 @@ private struct ToastRow: View {
             Image(systemName: toast.symbol)
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(.glassSecondary)
-            Text(toast.text)
+            Text(toast.text.text)
                 .font(.system(size: 11, weight: .medium))
                 .lineLimit(1)
                 .truncationMode(.middle)
-                .help(toast.text)
+                .help(toast.text.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let title = toast.actionTitle {
-                Button(title, action: action)
+                Button(title.text, action: action)
                     .buttonStyle(.plain)
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(Color.accentColor)

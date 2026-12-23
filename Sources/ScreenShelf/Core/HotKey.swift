@@ -13,7 +13,7 @@ enum HotKeyPreset: String, CaseIterable, Identifiable {
         case .optionShiftS: return "⌥⇧S"
         case .controlOptionS: return "⌃⌥S"
         case .controlShiftS: return "⌃⇧S"
-        case .optionShiftSpace: return "⌥⇧Пробел"
+        case .optionShiftSpace: return tr("⌥⇧Пробел", "⌥⇧Space")
         }
     }
 

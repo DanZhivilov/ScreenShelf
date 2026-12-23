@@ -7,32 +7,34 @@ struct MenuContent: View {
     var body: some View {
         // Статус: работает ли приложение и за какой папкой следит.
         if let problem = state.problem {
-            Text("⚠︎ \(problem)")
-            Button("Попробовать снова") { state.startWatching() }
+            Text("⚠︎ \(problem.text)")
+            Button(tr("Попробовать снова", "Try Again")) { state.startWatching() }
         } else {
-            Text("● Следит за «\(state.watchedFolder.lastPathComponent)»")
+            Text(tr("● Следит за «\(state.watchedFolder.lastPathComponent)»", "● Watching “\(state.watchedFolder.lastPathComponent)”"))
         }
 
         if let update = state.availableUpdate {
-            Button(state.installingUpdate ? "Обновляю…" : "Доступно обновление \(update.version)…") {
+            Button(state.installingUpdate
+                ? tr("Обновляю…", "Updating…")
+                : tr("Доступно обновление \(update.version)…", "Update to \(update.version)…")) {
                 state.showUpdateWindow()
             }
         }
 
         Divider()
 
-        Button("Показать полочку  \(state.hotKeyPreset.title)") { state.shelf.toggle() }
-        Button("История скринов…") { state.showHistory() }
+        Button(tr("Показать полочку  \(state.hotKeyPreset.title)", "Show Shelf  \(state.hotKeyPreset.title)")) { state.shelf.toggle() }
+        Button(tr("История скринов…", "Screenshot History…")) { state.showHistory() }
             .keyboardShortcut("y")
-        Button("Скопировать последний скрин") { state.copyLastScreen() }
+        Button(tr("Скопировать последний скрин", "Copy Latest Screenshot")) { state.copyLastScreen() }
             .disabled(state.history.isEmpty)
-        Button("Открыть папку скринов") { state.openRoot() }
+        Button(tr("Открыть папку скринов", "Open Screenshots Folder")) { state.openRoot() }
         if state.archiveAfterDays > 0 {
-            Button("Открыть архив") { state.openArchive() }
+            Button(tr("Открыть архив", "Open Archive")) { state.openArchive() }
         }
-        Menu("Последние") {
+        Menu(tr("Последние", "Recent")) {
             if state.history.isEmpty {
-                Text("Пока пусто")
+                Text(tr("Пока пусто", "Nothing yet"))
             }
             ForEach(Array(state.history.prefix(10))) { item in
                 Button(item.displayName) { state.reveal(item) }
@@ -41,14 +43,14 @@ struct MenuContent: View {
 
         Divider()
 
-        Toggle("Всплывать после скрина", isOn: Binding(
+        Toggle(tr("Всплывать после скрина", "Show Shelf After Screenshot"), isOn: Binding(
             get: { !state.pausePopup },
             set: { state.pausePopup = !$0 }
         ))
-        Button("Настройки…") { state.showSettings() }
+        Button(tr("Настройки…", "Settings…")) { state.showSettings() }
             .keyboardShortcut(",")
         if !state.isDeveloperBuild {
-            Button("Проверить обновления…") {
+            Button(tr("Проверить обновления…", "Check for Updates…")) {
                 Task { await state.checkForUpdates(manual: true, alertIfNone: true) }
             }
         }
@@ -80,6 +82,6 @@ struct MenuContent: View {
             }
         }
 
-        Button("Выйти") { NSApplication.shared.terminate(nil) }
+        Button(tr("Выйти", "Quit ScreenShelf")) { NSApplication.shared.terminate(nil) }
     }
 }

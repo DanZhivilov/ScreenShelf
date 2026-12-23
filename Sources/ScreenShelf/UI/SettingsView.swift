@@ -1,10 +1,16 @@
 import AppKit
 import SwiftUI
 
-enum SettingsTab: String, CaseIterable {
-    case shelf = "Полочка"
-    case general = "Основное"
-    case updates = "Обновления"
+enum SettingsTab: CaseIterable {
+    case shelf, general, updates
+
+    var title: Phrase {
+        switch self {
+        case .shelf: Phrase("Полочка", "Shelf")
+        case .general: Phrase("Основное", "General")
+        case .updates: Phrase("Обновления", "Updates")
+        }
+    }
 
     var symbol: String {
         switch self {
@@ -27,7 +33,7 @@ struct SettingsView: View {
             case .shelf:
                 Section {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Цвет")
+                        Text(tr("Цвет", "Color"))
                         HStack(spacing: 12) {
                             ForEach(ShelfTint.presets) { tint in
                                 TintSwatch(tint: tint, selected: state.shelfTint == tint) {
@@ -49,14 +55,14 @@ struct SettingsView: View {
 
                     VStack(alignment: .leading) {
                         HStack {
-                            Text("Прозрачность")
+                            Text(tr("Прозрачность", "Transparency"))
                             Spacer()
                             Text("\(Int((state.shelfTransparency * 100).rounded()))%")
                                 .foregroundStyle(.secondary)
                                 .monospacedDigit()
                         }
                         Slider(value: $state.shelfTransparency, in: 0...1) {
-                            Text("Прозрачность")
+                            Text(tr("Прозрачность", "Transparency"))
                         } minimumValueLabel: {
                             Image(systemName: "square.fill").foregroundStyle(.secondary)
                         } maximumValueLabel: {
@@ -67,111 +73,127 @@ struct SettingsView: View {
 
                     VStack(alignment: .leading) {
                         HStack {
-                            Text("Прятать через")
+                            Text(tr("Прятать через", "Hide after"))
                             Spacer()
-                            Text("\(Int(state.autoHideSeconds)) с")
+                            Text(tr("\(Int(state.autoHideSeconds)) с", "\(Int(state.autoHideSeconds)) sec"))
                                 .foregroundStyle(.secondary)
                                 .monospacedDigit()
                         }
                         Slider(value: Binding(
                                 get: { state.autoHideSeconds },
                                 set: { state.autoHideSeconds = $0.rounded() }
-                            ), in: 1...60) { Text("Прятать через") }
+                            ), in: 1...60) { Text(tr("Прятать через", "Hide after")) }
                             .labelsHidden()
-                            .accessibilityValue("\(Int(state.autoHideSeconds)) секунд")
+                            .accessibilityValue(Phrase.count(
+                                Int(state.autoHideSeconds),
+                                ru: ("секунда", "секунды", "секунд"), en: ("second", "seconds")
+                            ).text)
                     }
 
-                    Toggle("Точка на значке, когда есть новые скрины", isOn: $state.showNewDot)
-                    Toggle("Показывать категорию на карточках", isOn: $state.showCategoryBadge)
+                    Toggle(tr("Точка на значке, когда есть новые скрины", "Show a dot on the menu bar icon for new screenshots"), isOn: $state.showNewDot)
+                    Toggle(tr("Показывать категорию на карточках", "Show categories on cards"), isOn: $state.showCategoryBadge)
 
-                    Button("Стандартный размер полочки") { state.resetShelfSize() }
+                    Button(tr("Стандартный размер полочки", "Reset Shelf Size")) { state.resetShelfSize() }
                 } footer: {
-                    Text("Пока открыты настройки, полочка видна и не прячется — сразу видно, что меняется.")
+                    Text(tr("Пока открыты настройки, полочка видна и не прячется — сразу видно, что меняется.", "The shelf stays visible while Settings is open, so you can see your changes right away."))
                 }
             case .general:
                 Section {
-                    Toggle("Всплывать после скрина", isOn: Binding(
+                    // Подпись на обоих языках — чтобы переключатель нашёл любой.
+                    Picker("Язык / Language", selection: $state.language) {
+                        ForEach(AppLanguage.allCases) { language in
+                            Text(language.title).tag(language)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
+
+                Section {
+                    Toggle(tr("Всплывать после скрина", "Show the shelf after each screenshot"), isOn: Binding(
                         get: { !state.pausePopup },
                         set: { state.pausePopup = !$0 }
                     ))
-                    Toggle("Не всплывать поверх видео и презентаций на весь экран", isOn: $state.quietInFullScreen)
-                    Toggle("Встряхни мышку, перетаскивая файл, — появится полочка", isOn: $state.shakeToShow)
-                    Toggle("Сразу копировать новый скрин в буфер", isOn: $state.autoCopyNew)
-                    Picker("Убирать старые скрины в архив", selection: $state.archiveAfterDays) {
-                        Text("Никогда").tag(0)
-                        Text("Через 3 дня").tag(3)
-                        Text("Через неделю").tag(7)
-                        Text("Через 2 недели").tag(14)
-                        Text("Через месяц").tag(30)
+                    Toggle(tr("Не всплывать поверх видео и презентаций на весь экран", "Stay hidden over full-screen videos and presentations"), isOn: $state.quietInFullScreen)
+                    Toggle(tr("Встряхни мышку, перетаскивая файл, — появится полочка", "Shake the pointer while dragging a file to show the shelf"), isOn: $state.shakeToShow)
+                    Toggle(tr("Сразу копировать новый скрин в буфер", "Copy new screenshots to the clipboard"), isOn: $state.autoCopyNew)
+                    Picker(tr("Убирать старые скрины в архив", "Archive old screenshots"), selection: $state.archiveAfterDays) {
+                        Text(tr("Никогда", "Never")).tag(0)
+                        Text(tr("Через 3 дня", "After 3 Days")).tag(3)
+                        Text(tr("Через неделю", "After 1 Week")).tag(7)
+                        Text(tr("Через 2 недели", "After 2 Weeks")).tag(14)
+                        Text(tr("Через месяц", "After 1 Month")).tag(30)
                     }
                     if state.archiveAfterDays > 0 {
-                        Text("Незакреплённые скрины старше срока переезжают в папку «Архив ScreenShelf». Ничего не удаляется.")
+                        Text(tr(
+                            "Незакреплённые скрины старше срока переезжают в папку «\(state.archiveFolder.lastPathComponent)». Ничего не удаляется.",
+                            "Older screenshots that aren’t pinned move to the “\(state.archiveFolder.lastPathComponent)” folder. Nothing is ever deleted."
+                        ))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                     VStack(alignment: .leading, spacing: 2) {
-                        Toggle("Прятать полочку на скриншотах и записи экрана", isOn: $state.hideFromCapture)
-                        Text("Полочка не попадёт в кадр. Экспериментально: часть программ записи может её всё равно видеть.")
+                        Toggle(tr("Прятать полочку на скриншотах и записи экрана", "Hide the shelf in screenshots and recordings"), isOn: $state.hideFromCapture)
+                        Text(tr("Полочка не попадёт в кадр. Экспериментально: часть программ записи может её всё равно видеть.", "Keeps the shelf out of the frame. Experimental: some recording apps may still capture it."))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
-                    Toggle("Запускать при входе в систему", isOn: Binding(
+                    Toggle(tr("Запускать при входе в систему", "Open at login"), isOn: Binding(
                         get: { state.launchAtLogin },
                         set: { state.setLaunchAtLogin($0) }
                     ))
                     if let error = state.loginError {
-                        Text(error).font(.caption).foregroundStyle(.red)
+                        Text(error.text).font(.caption).foregroundStyle(.red)
                     }
-                    Picker("Хоткей полочки", selection: $state.hotKeyPreset) {
+                    Picker(tr("Хоткей полочки", "Shelf shortcut"), selection: $state.hotKeyPreset) {
                         ForEach(HotKeyPreset.allCases) { preset in
                             Text(preset.title).tag(preset)
                         }
                     }
                     if let error = state.hotKeyError {
-                        Text(error).font(.caption).foregroundStyle(.red)
+                        Text(error.text).font(.caption).foregroundStyle(.red)
                     }
-                    Toggle("⌥⇧C — скопировать последний скрин", isOn: $state.copyLastHotKeyOn)
+                    Toggle(tr("⌥⇧C — скопировать последний скрин", "⌥⇧C copies the latest screenshot"), isOn: $state.copyLastHotKeyOn)
                     if let error = state.copyHotKeyError {
-                        Text(error).font(.caption).foregroundStyle(.red)
+                        Text(error.text).font(.caption).foregroundStyle(.red)
                     }
                 }
 
                 Section {
-                    LabeledContent("Папка скриншотов") {
+                    LabeledContent(tr("Папка скриншотов", "Screenshots folder")) {
                         Text(state.watchedFolder.path)
                             .lineLimit(1)
                             .truncationMode(.middle)
                             .foregroundStyle(.secondary)
                     }
                 } footer: {
-                    Text("Меняется в самом macOS: ⌘⇧5 → Параметры → Сохранить в.")
+                    Text(tr("Меняется в самом macOS: ⌘⇧5 → Параметры → Сохранить в.", "Change it in macOS: ⌘⇧5 → Options → Save to."))
                 }
             case .updates:
                 Section {
-                    LabeledContent("Версия", value: state.currentVersion)
+                    LabeledContent(tr("Версия", "Version"), value: state.currentVersion)
                     if state.isDeveloperBuild {
-                        Text("Сборка разработчика — обновляется кнопкой в меню «Разработка».")
+                        Text(tr("Сборка разработчика — обновляется кнопкой в меню «Разработка».", "Developer build. Update it from the “Разработка” menu."))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     } else {
-                        Toggle("Проверять обновления раз в день", isOn: $state.checkUpdates)
+                        Toggle(tr("Проверять обновления раз в день", "Check for updates daily"), isOn: $state.checkUpdates)
                         HStack {
-                            Button("Проверить сейчас") {
+                            Button(tr("Проверить сейчас", "Check Now")) {
                                 Task { await state.checkForUpdates(manual: true) }
                             }
                             if let update = state.availableUpdate {
-                                Button("Установить \(update.version)…") { state.showUpdateWindow() }
+                                Button(tr("Установить \(update.version)…", "Install \(update.version)…")) { state.showUpdateWindow() }
                             }
                             if let status = state.updateStatus {
-                                Text(status).font(.caption).foregroundStyle(.secondary)
+                                Text(status.text).font(.caption).foregroundStyle(.secondary)
                             }
                         }
                     }
                 }
 
-                Section("Статистика") {
-                    LabeledContent("Скринов разобрано", value: "\(state.namedCount)")
-                    LabeledContent("Сэкономлено", value: "≈ \(state.savedMinutes) мин")
+                Section(tr("Статистика", "Statistics")) {
+                    LabeledContent(tr("Скринов разобрано", "Screenshots organized"), value: "\(state.namedCount)")
+                    LabeledContent(tr("Сэкономлено", "Time saved"), value: tr("≈ \(state.savedMinutes) мин", "≈ \(state.savedMinutes) min"))
                 }
             }
         }
@@ -247,8 +269,8 @@ private struct CustomColorButton: View {
             .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .help("Свой цвет — любой оттенок из цветового колеса")
-        .accessibilityLabel("Свой цвет")
+        .help(tr("Свой цвет — любой оттенок из цветового колеса", "Custom color — pick any shade from the color wheel"))
+        .accessibilityLabel(tr("Свой цвет", "Custom color"))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

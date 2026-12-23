@@ -64,7 +64,7 @@ final class EditorModel {
     /// Готовые кусочки размытия по id правки.
     var patches: [UUID: BlurPatch] = [:]
     var saving = false
-    var errorText: String?
+    var errorText: Phrase?
     /// Есть несохранённые изменения.
     var dirty = false
     /// То же, но с учётом недописанного текста и непринятой обрезки.
@@ -214,7 +214,9 @@ final class EditorModel {
                 !existing.contains { $0.contains(CGPoint(x: rect.midX, y: rect.midY)) }
             }
             guard !fresh.isEmpty else {
-                errorText = existing.isEmpty ? "Личного не нашёл — ничего не скрыто" : "Всё личное уже скрыто"
+                errorText = existing.isEmpty
+                    ? Phrase("Личного не нашёл — ничего не скрыто", "No private info found — nothing was hidden")
+                    : Phrase("Всё личное уже скрыто", "All private info is already hidden")
                 return
             }
             pushUndo()

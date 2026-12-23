@@ -18,18 +18,25 @@ enum Updater {
         case network, badResponse
     }
 
-    enum UpdateError: LocalizedError {
+    enum UpdateError: PhraseError {
         case translocated, notWritable, download, unpack, noApp, wrongApp, badSignature
 
-        var errorDescription: String? {
+        var phrase: Phrase {
             switch self {
-            case .translocated: return "Сначала перетащи ScreenShelf в «Программы», потом обнови."
-            case .notWritable: return "Нет прав на папку с приложением. Перетащи ScreenShelf в «Программы»."
-            case .download: return "Не удалось скачать обновление. Проверь интернет и попробуй ещё раз."
-            case .unpack: return "Архив обновления повреждён. Попробуй ещё раз позже."
-            case .noApp: return "В архиве обновления нет приложения."
-            case .wrongApp: return "Скачалась не та версия. Попробуй ещё раз позже."
-            case .badSignature: return "Подпись обновления не прошла проверку — оно не установлено."
+            case .translocated: return Phrase("Сначала перетащи ScreenShelf в «Программы», потом обнови.",
+                                              "Move ScreenShelf to the Applications folder first, then update.")
+            case .notWritable: return Phrase("Нет прав на папку с приложением. Перетащи ScreenShelf в «Программы».",
+                                             "ScreenShelf can’t write to its folder. Move it to Applications.")
+            case .download: return Phrase("Не удалось скачать обновление. Проверь интернет и попробуй ещё раз.",
+                                          "Couldn’t download the update. Check your connection and try again.")
+            case .unpack: return Phrase("Архив обновления повреждён. Попробуй ещё раз позже.",
+                                        "The update archive is damaged. Try again later.")
+            case .noApp: return Phrase("В архиве обновления нет приложения.",
+                                       "The update archive doesn’t contain the app.")
+            case .wrongApp: return Phrase("Скачалась не та версия. Попробуй ещё раз позже.",
+                                          "The wrong version was downloaded. Try again later.")
+            case .badSignature: return Phrase("Подпись обновления не прошла проверку — оно не установлено.",
+                                              "The update’s signature couldn’t be verified, so it wasn’t installed.")
             }
         }
     }

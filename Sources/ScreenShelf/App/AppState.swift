@@ -17,6 +17,19 @@ final class AppState {
         static let shelfTint = "shelfTint"
         static let shelfTransparency = "shelfTransparency"
         static let customTint = "customTint"
+        static let language = "language"
+    }
+
+    // MARK: Язык
+
+    /// Язык интерфейса. Меняется сразу: SwiftUI перерисует всё сам, заголовки окон обновит WindowManager.
+    var language: AppLanguage {
+        didSet {
+            guard language != oldValue else { return }
+            UserDefaults.standard.set(language.rawValue, forKey: Keys.language)
+            AppLanguage.updateMirror(language)
+            WindowManager.shared.languageChanged()
+        }
     }
 
     /// Свой цвет из палитры.
@@ -142,7 +155,7 @@ final class AppState {
             registerCopyHotKey()
         }
     }
-    var copyHotKeyError: String?
+    var copyHotKeyError: Phrase?
     /// Не всплывать поверх приложений, открытых на весь экран (видео, презентации).
     var quietInFullScreen: Bool = UserDefaults.standard.bool(forKey: "quietInFullScreen") {
         didSet { UserDefaults.standard.set(quietInFullScreen, forKey: "quietInFullScreen") }
@@ -187,14 +200,14 @@ final class AppState {
     func isPending(_ item: HistoryItem) -> Bool {
         pending.contains { $0.id == item.id }
     }
-    var problem: String?
-    var hotKeyError: String?
+    var problem: Phrase?
+    var hotKeyError: Phrase?
     var updating = false
     var updateError: String?
     var publishing = false
     var publishResult: String?
     var launchAtLogin: Bool = SMAppService.mainApp.status == .enabled
-    var loginError: String?
+    var loginError: Phrase?
 
     let shelf = ShelfController()
 
@@ -206,6 +219,16 @@ final class AppState {
 
     private init() {
         let d = UserDefaults.standard
+        // Приветствие уже видели, а язык не выбран — значит, это обновление со старой русской версии.
+        let startLanguage = AppLanguage.initial(
+            saved: d.string(forKey: Keys.language),
+            isUpgrade: d.bool(forKey: Self.welcomeKey),
+            systemLanguage: Locale.preferredLanguages.first
+        )
+        // Запоминаем сразу: иначе после приветствия новый пользователь выглядел бы как обновившийся.
+        d.set(startLanguage.rawValue, forKey: Keys.language)
+        AppLanguage.updateMirror(startLanguage)
+        language = startLanguage
         let hide = d.double(forKey: Keys.autoHide)
         autoHideSeconds = hide > 0 ? hide : 15
         pausePopup = d.bool(forKey: Keys.pause)
@@ -260,9 +283,9 @@ final class AppState {
 
     var availableUpdate: AvailableUpdate?
     var installingUpdate = false
-    var updateStatus: String?
+    var updateStatus: Phrase?
     /// Ошибка установки — показывается в окне обновления.
-    var updateInstallError: String?
+    var updateInstallError: Phrase?
     var checkUpdates: Bool = UserDefaults.standard.object(forKey: "checkUpdates") as? Bool ?? true {
         didSet {
             UserDefaults.standard.set(checkUpdates, forKey: "checkUpdates")
@@ -303,16 +326,19 @@ final class AppState {
     /// manual — человек сам нажал «Проверить». alertIfNone — ответить окошком (из меню),
     /// а не строкой статуса (в настройках).
     func checkForUpdates(manual: Bool = false, alertIfNone: Bool = false) async {
-        if manual { updateStatus = "Проверяю…" }
+        if manual { updateStatus = Phrase("Проверяю…", "Checking…") }
         do {
             let update = try await Updater.checkLatest()
             availableUpdate = update
             if manual {
-                updateStatus = update == nil ? "У тебя последняя версия" : nil
+                updateStatus = update == nil ? Phrase("У тебя последняя версия", "You’re up to date") : nil
                 if update != nil {
                     showUpdateWindow()
                 } else if alertIfNone {
-                    showUpdateAlert("У тебя последняя версия", "ScreenShelf \(currentVersion) — самая свежая.")
+                    showUpdateAlert(
+                        tr("У тебя последняя версия", "You’re up to date"),
+                        tr("ScreenShelf \(currentVersion) — самая свежая.", "ScreenShelf \(currentVersion) is the latest version.")
+                    )
                 }
             } else if let update, shouldRemind(about: update) {
                 showUpdateWindow()
@@ -320,9 +346,12 @@ final class AppState {
         } catch {
             DebugLog.write("update check failed: \(error)")
             if manual {
-                updateStatus = "Не получилось проверить — нет интернета?"
+                updateStatus = Phrase("Не получилось проверить — нет интернета?", "Couldn’t check — are you offline?")
                 if alertIfNone {
-                    showUpdateAlert("Не получилось проверить обновления", "Проверь интернет и попробуй ещё раз.")
+                    showUpdateAlert(
+                        tr("Не получилось проверить обновления", "Couldn’t check for updates"),
+                        tr("Проверь интернет и попробуй ещё раз.", "Check your connection and try again.")
+                    )
                 }
             }
         }
@@ -342,7 +371,7 @@ final class AppState {
         if !installingUpdate { updateInstallError = nil }
         WindowManager.shared.show(
             id: "update",
-            title: "",
+            title: nil,
             size: CGSize(width: 460, height: 400),
             onClose: { AppState.shared.postponeUpdateReminder() }
         ) {
@@ -383,7 +412,8 @@ final class AppState {
             } catch {
                 DebugLog.write("update \(update.version) failed: \(error)")
                 installingUpdate = false
-                let message = (error as? LocalizedError)?.errorDescription ?? "Не удалось обновиться — попробуй позже."
+                let message = (error as? PhraseError)?.phrase
+                    ?? Phrase("Не удалось обновиться — попробуй позже.", "Couldn’t update. Try again later.")
                 updateInstallError = message
                 updateStatus = message
             }
@@ -406,7 +436,7 @@ final class AppState {
     func showWelcome() {
         WindowManager.shared.show(
             id: "welcome",
-            title: "",
+            title: nil,
             size: CGSize(width: 440, height: 640),
             onClose: { AppState.shared.finishWelcome() }
         ) {
@@ -440,7 +470,7 @@ final class AppState {
             url: watchedFolder,
             onNewFiles: { [weak self] urls in self?.enqueue(urls) },
             onMissing: { [weak self] in
-                self?.problem = "Папка скриншотов пропала"
+                self?.problem = Phrase("Папка скриншотов пропала", "The screenshots folder is missing")
             }
         )
         watcher = newWatcher
@@ -451,7 +481,7 @@ final class AppState {
             problem = nil
             Log.watcher.info("Watching \(self.watchedFolder.path, privacy: .public)")
         } else {
-            problem = "Нет доступа к папке скриншотов"
+            problem = Phrase("Нет доступа к папке скриншотов", "No access to the screenshots folder")
         }
     }
 
@@ -530,7 +560,7 @@ final class AppState {
     func showHistory() {
         WindowManager.shared.show(
             id: "history",
-            title: "История",
+            title: Phrase("История", "History"),
             size: CGSize(width: 1060, height: 680),
             resizable: true,
             toolbar: true,
@@ -656,7 +686,7 @@ final class AppState {
 
         WindowManager.shared.show(
             id: editorID(current.id),
-            title: current.displayName,
+            title: Phrase(verbatim: current.displayName),
             size: size,
             resizable: true,
             shouldClose: { AppState.shared.confirmCloseEditor(model) },
@@ -682,11 +712,14 @@ final class AppState {
               let window = WindowManager.shared.window(id: editorID(model.item.id)) else { return true }
         guard window.attachedSheet == nil else { return false }
         let alert = NSAlert()
-        alert.messageText = "Сохранить правки?"
-        alert.informativeText = "Если не сохранить, всё, что ты добавил на скрин, пропадёт."
-        alert.addButton(withTitle: "Сохранить")
-        alert.addButton(withTitle: "Отмена").keyEquivalent = "\u{1b}"
-        alert.addButton(withTitle: "Не сохранять").hasDestructiveAction = true
+        alert.messageText = tr("Сохранить правки?", "Save your changes?")
+        alert.informativeText = tr(
+            "Если не сохранить, всё, что ты добавил на скрин, пропадёт.",
+            "If you don’t save, everything you added to the screenshot will be lost."
+        )
+        alert.addButton(withTitle: tr("Сохранить", "Save"))
+        alert.addButton(withTitle: tr("Отмена", "Cancel")).keyEquivalent = "\u{1b}"
+        alert.addButton(withTitle: tr("Не сохранять", "Don’t Save")).hasDestructiveAction = true
         alert.beginSheetModal(for: window) { response in
             switch response {
             case .alertFirstButtonReturn: AppState.shared.finishEditing(model)
@@ -728,7 +761,8 @@ final class AppState {
             }.value
             model.saving = false
             guard saved else {
-                model.errorText = "Не получилось сохранить — скрин не изменён"
+                model.errorText = Phrase("Не получилось сохранить — скрин не изменён",
+                                         "Couldn’t save — screenshot unchanged")
                 return
             }
             closeEditor(model)
@@ -793,12 +827,12 @@ final class AppState {
             shelf.relayoutSoon()
             if let trashed = resulting {
                 lastTrashed = (item, trashed as URL)
-                shelf.showToast("В корзине: \(item.title)", symbol: "trash",
-                                actionTitle: "Вернуть") { AppState.shared.undoTrash() }
+                shelf.showToast(Phrase("В корзине: \(item.title)", "Moved to Trash: \(item.title)"), symbol: "trash",
+                                actionTitle: Phrase("Вернуть", "Undo")) { AppState.shared.undoTrash() }
             }
         } catch {
             Log.files.error("Trash failed: \(error.localizedDescription, privacy: .public)")
-            shelf.showToast("Не получилось удалить — файл на месте", symbol: "exclamationmark.triangle")
+            shelf.showToast(Phrase("Не получилось удалить — файл на месте", "Couldn’t delete — the file is still there"), symbol: "exclamationmark.triangle")
         }
     }
 
@@ -808,7 +842,7 @@ final class AppState {
 
     /// Папка архива — рядом со скринами, внутри той же папки.
     var archiveFolder: URL {
-        watchedFolder.appendingPathComponent("Архив ScreenShelf", isDirectory: true)
+        FileOrganizer.archiveFolder(in: watchedFolder, language: language)
     }
 
     /// Проверка при запуске и потом несколько раз в день через системный планировщик (без таймеров).
@@ -891,7 +925,7 @@ final class AppState {
             shelf.relayoutSoon()
         } catch {
             Log.files.error("Undo trash failed: \(error.localizedDescription, privacy: .public)")
-            shelf.showToast("Не получилось вернуть — файл остался в Корзине", symbol: "exclamationmark.triangle")
+            shelf.showToast(Phrase("Не получилось вернуть — файл остался в Корзине", "Couldn’t restore — the file is still in the Trash"), symbol: "exclamationmark.triangle")
         }
     }
 
@@ -903,7 +937,7 @@ final class AppState {
             url.isFileURL && InboxWatcher.supported.contains(url.pathExtension.lowercased())
         }
         if supported.isEmpty, !urls.isEmpty {
-            shelf.showToast("Полочка берёт только картинки и видео", symbol: "exclamationmark.circle")
+            shelf.showToast(Phrase("Полочка берёт только картинки и видео", "The shelf only takes images and videos"), symbol: "exclamationmark.circle")
             return
         }
         let fresh = supported.filter { !known.contains($0.standardizedFileURL.path) }
@@ -922,8 +956,9 @@ final class AppState {
         }
         history = HistoryStore.trimmed(history)
         store.save(history)
+        let files = Phrase.count(fresh.count, ru: ("файл", "файла", "файлов"), en: ("file", "files"))
         shelf.showToast(
-            "На полочке: +\(fresh.count) \(Self.plural(fresh.count, "файл", "файла", "файлов"))",
+            Phrase("На полочке: +\(files.ru)", "Added \(files.en) to the shelf"),
             symbol: "tray.and.arrow.down"
         )
         shelf.relayoutSoon()
@@ -957,42 +992,43 @@ final class AppState {
         let current = history.first { $0.id == item.id } ?? item
         let id = current.id
         let url = current.currentURL
-        shelf.showToast("Ищу личное на скрине…", symbol: "eye.slash")
+        shelf.showToast(Phrase("Ищу личное на скрине…", "Looking for private info…"), symbol: "eye.slash")
         Task {
             let outcome = await Task.detached(priority: .userInitiated) { () -> Int? in
                 try? Redactor.apply(itemID: id, url: url)
             }.value
             guard let count = outcome else {
-                shelf.showToast("Не получилось — скрин не изменён", symbol: "exclamationmark.triangle")
+                shelf.showToast(Phrase("Не получилось — скрин не изменён", "Something went wrong — screenshot unchanged"), symbol: "exclamationmark.triangle")
                 return
             }
             guard count > 0 else {
-                shelf.showToast("Личного не нашёл — скрин не изменён", symbol: "checkmark.shield")
+                shelf.showToast(Phrase("Личного не нашёл — скрин не изменён", "No private info found — screenshot unchanged"), symbol: "checkmark.shield")
                 return
             }
             await refreshThumbnail(current)
             copy(current)
             shelf.showToast(
-                "Скрыто: \(count) · скрин в буфере",
+                Phrase("Скрыто: \(count) · скрин в буфере", "\(count) hidden · screenshot copied"),
                 symbol: "eye.slash",
-                actionTitle: "Поправить"
+                actionTitle: Phrase("Поправить", "Adjust")
             ) { AppState.shared.openEditor(current) }
         }
     }
 
-    /// Переводит текст со скрина (ru → en, остальное → ru) системным переводчиком, без сети.
+    /// Переводит текст со скрина на язык интерфейса (а если он уже на нём — на второй язык) системным переводчиком, без сети.
     func translateText(_ item: HistoryItem) {
         guard !item.isVideo, !item.failed else { return }
-        shelf.showToast("Перевожу…", symbol: "character.bubble")
+        shelf.showToast(Phrase("Перевожу…", "Translating…"), symbol: "character.bubble")
         let url = item.currentURL
         Task {
             let extracted = await OCRService.extract(url: url)
             do {
-                let result = try await ScreenTranslator.translate(extracted.text)
+                let result = try await ScreenTranslator.translate(extracted.text, language: language)
                 shelf.toast = nil
                 showTranslation(result)
             } catch {
-                let message = (error as? LocalizedError)?.errorDescription ?? "Не получилось перевести"
+                let message = (error as? PhraseError)?.phrase
+                    ?? Phrase("Не получилось перевести", "Couldn’t translate")
                 Log.ocr.error("Translate failed: \(error.localizedDescription, privacy: .public)")
                 shelf.showToast(message, symbol: "exclamationmark.circle")
             }
@@ -1004,29 +1040,30 @@ final class AppState {
         defer { shelf.release("dialog") }
         NSApp.activate()
         let alert = NSAlert()
-        alert.messageText = "Перевод: \(result.sourceName) → \(result.targetName)"
+        alert.messageText = tr("Перевод: \(result.sourceName) → \(result.targetName)",
+                               "Translation: \(result.sourceName) → \(result.targetName)")
         alert.informativeText = String(result.text.prefix(2000))
-        alert.addButton(withTitle: "Скопировать")
-        alert.addButton(withTitle: "Закрыть")
+        alert.addButton(withTitle: tr("Скопировать", "Copy"))
+        alert.addButton(withTitle: tr("Закрыть", "Close"))
         if alert.runModal() == .alertFirstButtonReturn {
             let pasteboard = NSPasteboard.general
             pasteboard.clearContents()
             pasteboard.setString(result.text, forType: .string)
-            shelf.showToast("Перевод скопирован", symbol: "doc.on.clipboard")
+            shelf.showToast(Phrase("Перевод скопирован", "Translation copied"), symbol: "doc.on.clipboard")
         }
     }
 
     /// Запись экрана → GIF рядом с ней, сразу в буфере (как файл, чтобы анимация не потерялась).
     func makeGIF(_ item: HistoryItem) {
         guard item.isVideo, !item.failed else { return }
-        shelf.showToast("Делаю GIF…", symbol: "film.stack")
+        shelf.showToast(Phrase("Делаю GIF…", "Making GIF…"), symbol: "film.stack")
         let url = item.currentURL
         Task {
             let made = await Task.detached(priority: .userInitiated) {
                 try? await GIFMaker.make(from: url)
             }.value
             guard let made else {
-                shelf.showToast("Не получилось сделать GIF", symbol: "exclamationmark.triangle")
+                shelf.showToast(Phrase("Не получилось сделать GIF", "Couldn’t make the GIF"), symbol: "exclamationmark.triangle")
                 return
             }
             let gif = HistoryItem(
@@ -1043,7 +1080,9 @@ final class AppState {
             store.save(history)
             copyFiles([gif])
             shelf.showToast(
-                made.trimmed ? "GIF готов: первые 15 секунд, в буфере" : "GIF готов и скопирован",
+                made.trimmed
+                    ? Phrase("GIF готов: первые 15 секунд, в буфере", "GIF copied — first 15 seconds")
+                    : Phrase("GIF готов и скопирован", "GIF copied"),
                 symbol: "checkmark.circle.fill"
             )
             shelf.relayoutSoon()
@@ -1053,21 +1092,22 @@ final class AppState {
     /// Распознаёт весь текст на скрине и кладёт его в буфер.
     func copyText(_ item: HistoryItem) {
         guard !item.isVideo, !item.failed else { return }
-        shelf.showToast("Распознаю текст…", symbol: "text.viewfinder")
+        shelf.showToast(Phrase("Распознаю текст…", "Reading text…"), symbol: "text.viewfinder")
         let url = item.currentURL
         Task {
             let result = await OCRService.extract(url: url)
             let text = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else {
-                shelf.showToast("Текста на скрине не нашлось", symbol: "exclamationmark.circle")
+                shelf.showToast(Phrase("Текста на скрине не нашлось", "No text found in this screenshot"), symbol: "exclamationmark.circle")
                 return
             }
             let pasteboard = NSPasteboard.general
             pasteboard.clearContents()
             pasteboard.setString(text, forType: .string)
-            let words = text.split(whereSeparator: { $0.isWhitespace }).count
+            let words = Phrase.count(text.split(whereSeparator: { $0.isWhitespace }).count,
+                                     ru: ("слово", "слова", "слов"), en: ("word", "words"))
             shelf.showToast(
-                "Текст скопирован · \(words) \(Self.plural(words, "слово", "слова", "слов"))",
+                Phrase("Текст скопирован · \(words.ru)", "Text copied · \(words.en)"),
                 symbol: "doc.on.clipboard"
             )
         }
@@ -1076,12 +1116,12 @@ final class AppState {
     /// Ищет ссылки в тексте и QR-коды. Ничего не открывает без подтверждения.
     func findLinks(_ item: HistoryItem) {
         guard !item.isVideo, !item.failed else { return }
-        shelf.showToast("Ищу ссылки и QR-коды…", symbol: "qrcode.viewfinder")
+        shelf.showToast(Phrase("Ищу ссылки и QR-коды…", "Looking for links and QR codes…"), symbol: "qrcode.viewfinder")
         let url = item.currentURL
         Task {
             let result = await OCRService.extract(url: url)
             guard !result.links.isEmpty else {
-                shelf.showToast("Ссылок и QR-кодов не нашлось", symbol: "exclamationmark.circle")
+                shelf.showToast(Phrase("Ссылок и QR-кодов не нашлось", "No links or QR codes found"), symbol: "exclamationmark.circle")
                 return
             }
             shelf.toast = nil
@@ -1095,11 +1135,13 @@ final class AppState {
         defer { shelf.release("dialog") }
         NSApp.activate()
         let alert = NSAlert()
-        alert.messageText = links.count == 1 ? "Открыть ссылку?" : "Нашёл ссылок: \(links.count)"
+        alert.messageText = links.count == 1
+            ? tr("Открыть ссылку?", "Open this link?")
+            : tr("Нашёл ссылок: \(links.count)", "Found \(links.count) links")
         alert.informativeText = links.prefix(6).map(\.absoluteString).joined(separator: "\n")
-        alert.addButton(withTitle: links.count == 1 ? "Открыть" : "Открыть первую")
-        alert.addButton(withTitle: links.count == 1 ? "Скопировать" : "Скопировать все")
-        alert.addButton(withTitle: "Отмена")
+        alert.addButton(withTitle: links.count == 1 ? tr("Открыть", "Open") : tr("Открыть первую", "Open First"))
+        alert.addButton(withTitle: links.count == 1 ? tr("Скопировать", "Copy") : tr("Скопировать все", "Copy All"))
+        alert.addButton(withTitle: tr("Отмена", "Cancel"))
         switch alert.runModal() {
         case .alertFirstButtonReturn:
             NSWorkspace.shared.open(firstLink)
@@ -1107,7 +1149,7 @@ final class AppState {
             let pasteboard = NSPasteboard.general
             pasteboard.clearContents()
             pasteboard.setString(links.map(\.absoluteString).joined(separator: "\n"), forType: .string)
-            shelf.showToast("Скопировано", symbol: "doc.on.clipboard")
+            shelf.showToast(Phrase("Скопировано", "Copied"), symbol: "doc.on.clipboard")
         default:
             break
         }
@@ -1119,14 +1161,15 @@ final class AppState {
         guard images.count >= 2, let first = images.first else { return }
         let urls = images.map(\.currentURL)
         let count = min(images.count, Stitcher.maxCount)
-        shelf.showToast("Склеиваю \(count) \(Self.plural(count, "скрин", "скрина", "скринов"))…",
+        let shots = Phrase.screenshots(count)
+        shelf.showToast(Phrase("Склеиваю \(shots.ru)…", "Stitching \(shots.en)…"),
                         symbol: "rectangle.stack")
         Task {
             let made = await Task.detached(priority: .userInitiated) {
                 try? Stitcher.stitch(urls)
             }.value
             guard let url = made else {
-                shelf.showToast("Не получилось склеить", symbol: "exclamationmark.triangle")
+                shelf.showToast(Phrase("Не получилось склеить", "Couldn’t stitch the screenshots"), symbol: "exclamationmark.triangle")
                 return
             }
             let item = HistoryItem(
@@ -1143,17 +1186,9 @@ final class AppState {
             store.save(history)
             shelf.selection = []
             copy(item)
-            shelf.showToast("Склеено и скопировано в буфер", symbol: "checkmark.circle.fill")
+            shelf.showToast(Phrase("Склеено и скопировано в буфер", "Stitched and copied"), symbol: "checkmark.circle.fill")
             shelf.relayoutSoon()
         }
-    }
-
-    /// 1 скрин, 2 скрина, 5 скринов.
-    static func plural(_ n: Int, _ one: String, _ few: String, _ many: String) -> String {
-        let mod10 = n % 10, mod100 = n % 100
-        if mod10 == 1 && mod100 != 11 { return one }
-        if (2...4).contains(mod10) && !(12...14).contains(mod100) { return few }
-        return many
     }
 
     private func perform(_ item: HistoryItem, _ operation: () throws -> URL) {
@@ -1165,7 +1200,7 @@ final class AppState {
             }
         } catch {
             Log.files.error("File operation failed: \(error.localizedDescription, privacy: .public)")
-            shelf.showToast("Не получилось переименовать — файл не изменён", symbol: "exclamationmark.triangle")
+            shelf.showToast(Phrase("Не получилось переименовать — файл не изменён", "Couldn’t rename — the file is unchanged"), symbol: "exclamationmark.triangle")
         }
     }
 
@@ -1325,15 +1360,13 @@ final class AppState {
         shelf.hold("settings")
         WindowManager.shared.showTabs(
             id: "settings",
-            title: "Настройки",
+            title: Phrase("Настройки", "Settings"),
             tabs: SettingsTab.allCases.map { tab in
                 let controller = NSHostingController(rootView: SettingsView(tab: tab).environment(self))
                 controller.sizingOptions = .preferredContentSize
-                controller.title = tab.rawValue
                 let item = NSTabViewItem(viewController: controller)
-                item.label = tab.rawValue
                 item.image = NSImage(systemSymbolName: tab.symbol, accessibilityDescription: nil)
-                return item
+                return (tab.title, item)
             },
             onClose: { AppState.shared.shelf.release("settings") }
         )
@@ -1348,7 +1381,8 @@ final class AppState {
             }
             loginError = nil
         } catch {
-            loginError = "Не получилось: \(error.localizedDescription)"
+            loginError = Phrase("Не получилось: \(error.localizedDescription)",
+                                "Something went wrong: \(error.localizedDescription)")
         }
         launchAtLogin = SMAppService.mainApp.status == .enabled
     }
@@ -1358,7 +1392,9 @@ final class AppState {
         hotKey = HotKey(keyCode: hotKeyPreset.keyCode, modifiers: hotKeyPreset.modifiers) { [weak self] in
             self?.shelf.toggle()
         }
-        hotKeyError = hotKey == nil ? "Это сочетание уже занято другим приложением" : nil
+        hotKeyError = hotKey == nil
+            ? Phrase("Это сочетание уже занято другим приложением", "Another app already uses this shortcut")
+            : nil
         registerCopyHotKey()
     }
 
@@ -1374,7 +1410,7 @@ final class AppState {
             self?.copyLastScreen()
         }
         if copyHotKey == nil {
-            copyHotKeyError = "⌥⇧C уже занято другим приложением"
+            copyHotKeyError = Phrase("⌥⇧C уже занято другим приложением", "Another app already uses ⌥⇧C")
         }
     }
 
@@ -1386,7 +1422,7 @@ final class AppState {
         }
         copy(last)
         if shelf.isVisible {
-            shelf.showToast("Скопирован: \(last.title)", symbol: "doc.on.clipboard")
+            shelf.showToast(Phrase("Скопирован: \(last.title)", "Copied: \(last.title)"), symbol: "doc.on.clipboard")
         }
     }
 
@@ -1395,21 +1431,21 @@ final class AppState {
         let images = items.filter { !$0.isVideo && !$0.failed }.sorted { $0.date < $1.date }
         guard !images.isEmpty else { return }
         let urls = images.map(\.currentURL)
-        shelf.showToast("Собираю PDF…", symbol: "doc.richtext")
+        shelf.showToast(Phrase("Собираю PDF…", "Making PDF…"), symbol: "doc.richtext")
         Task {
             let made = await Task.detached(priority: .userInitiated) {
                 try? PDFExporter.export(urls)
             }.value
             guard let url = made else {
-                shelf.showToast("Не получилось собрать PDF", symbol: "exclamationmark.triangle")
+                shelf.showToast(Phrase("Не получилось собрать PDF", "Couldn’t make the PDF"), symbol: "exclamationmark.triangle")
                 return
             }
             shelf.selection = []
             let pasteboard = NSPasteboard.general
             pasteboard.clearContents()
             pasteboard.writeObjects([url as NSURL])
-            shelf.showToast("PDF готов и скопирован: \(url.lastPathComponent)", symbol: "doc.richtext",
-                            actionTitle: "Показать") {
+            shelf.showToast(Phrase("PDF готов и скопирован: \(url.lastPathComponent)", "PDF copied: \(url.lastPathComponent)"),
+                            symbol: "doc.richtext", actionTitle: Phrase("Показать", "Show")) {
                 NSWorkspace.shared.activateFileViewerSelecting([url])
             }
         }

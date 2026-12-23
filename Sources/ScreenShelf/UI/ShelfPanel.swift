@@ -34,9 +34,9 @@ final class ShelfPanel: NSPanel {
 /// Короткая плашка внизу полочки: «Текст скопирован», «Удалено — Вернуть».
 struct ShelfToast: Identifiable {
     let id = UUID()
-    let text: String
+    let text: Phrase
     let symbol: String
-    let actionTitle: String?
+    let actionTitle: Phrase?
     let action: (@MainActor () -> Void)?
 }
 
@@ -101,15 +101,15 @@ final class ShelfController {
     }
     @ObservationIgnored private var toastTask: Task<Void, Never>?
 
-    func showToast(_ text: String, symbol: String = "checkmark.circle.fill",
-                   actionTitle: String? = nil, action: (@MainActor () -> Void)? = nil) {
+    func showToast(_ text: Phrase, symbol: String = "checkmark.circle.fill",
+                   actionTitle: Phrase? = nil, action: (@MainActor () -> Void)? = nil) {
         let next = ShelfToast(text: text, symbol: symbol, actionTitle: actionTitle, action: action)
         toast = next
         if panel == nil { show() }
-        AccessibilityNotification.Announcement(text).post()
+        AccessibilityNotification.Announcement(text.text).post()
         toastTask?.cancel()
         // Кнопку («Вернуть») и «Делаю…» держим дольше, короткое «Скопировано» — не задерживаем.
-        let seconds = actionTitle != nil || text.hasSuffix("…") ? 5.0 : 2.5
+        let seconds = actionTitle != nil || text.ru.hasSuffix("…") ? 5.0 : 2.5
         toastTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled, let self, self.toast?.id == next.id else { return }
@@ -235,7 +235,7 @@ final class ShelfController {
             }
             if command, event.keyCode == 8, let index { // C
                 state.copy(items[index])
-                showToast("Скопировано", symbol: "doc.on.doc")
+                showToast(Phrase("Скопировано", "Copied"), symbol: "doc.on.doc")
                 return nil
             }
             return event

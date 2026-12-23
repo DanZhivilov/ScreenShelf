@@ -12,13 +12,13 @@ enum ShelfTint: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .none: return "Без цвета"
-        case .blue: return "Синий"
-        case .purple: return "Фиолетовый"
-        case .pink: return "Розовый"
-        case .orange: return "Оранжевый"
-        case .green: return "Зелёный"
-        case .custom: return "Свой цвет"
+        case .none: return tr("Без цвета", "No color")
+        case .blue: return tr("Синий", "Blue")
+        case .purple: return tr("Фиолетовый", "Purple")
+        case .pink: return tr("Розовый", "Pink")
+        case .orange: return tr("Оранжевый", "Orange")
+        case .green: return tr("Зелёный", "Green")
+        case .custom: return tr("Свой цвет", "Custom color")
         }
     }
 
@@ -64,26 +64,42 @@ extension View {
 }
 
 enum RelativeTime {
-    private static let todayFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "ru_RU")
-        formatter.dateFormat = "HH:mm"
-        return formatter
-    }()
+    private struct Formatters {
+        let today = DateFormatter()
+        let day = DateFormatter()
 
-    private static let dayFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "ru_RU")
-        formatter.dateFormat = "d MMM, HH:mm"
-        return formatter
-    }()
+        init(_ language: AppLanguage) {
+            switch language {
+            case .russian:
+                today.locale = Locale(identifier: "ru_RU")
+                today.dateFormat = "HH:mm"
+                day.locale = today.locale
+                day.dateFormat = "d MMM, HH:mm"
+            case .english:
+                // 12 или 24 часа — как выбрано в macOS.
+                var components = Locale.Components(identifier: "en_US")
+                components.hourCycle = Locale.current.hourCycle
+                today.locale = Locale(components: components)
+                today.setLocalizedDateFormatFromTemplate("jmm")
+                day.locale = today.locale
+                day.setLocalizedDateFormatFromTemplate("MMMdjmm")
+            }
+        }
+    }
 
-    static func string(for date: Date, now: Date = Date()) -> String {
+    private static let russian = Formatters(.russian)
+    private static let english = Formatters(.english)
+
+    static func string(for date: Date, now: Date = Date(), language: AppLanguage = .current) -> String {
         let seconds = now.timeIntervalSince(date)
-        if seconds < 60 { return "только что" }
-        if seconds < 3600 { return "\(Int(seconds / 60)) мин назад" }
-        if Calendar.current.isDateInToday(date) { return todayFormatter.string(from: date) }
-        return dayFormatter.string(from: date)
+        if seconds < 60 { return Phrase("только что", "Just now").text(in: language) }
+        if seconds < 3600 {
+            let minutes = Int(seconds / 60)
+            return Phrase("\(minutes) мин назад", "\(minutes) min ago").text(in: language)
+        }
+        let formatters = language == .russian ? russian : english
+        let isToday = Calendar.current.isDate(date, inSameDayAs: now)
+        return (isToday ? formatters.today : formatters.day).string(from: date)
     }
 }
 
@@ -93,8 +109,9 @@ struct RelativeTimeText: View {
     var prefix: String?
 
     var body: some View {
+        let language = AppLanguage.current
         TimelineView(.everyMinute) { _ in
-            Text([prefix, RelativeTime.string(for: date)].compactMap { $0 }.joined(separator: " · "))
+            Text([prefix, RelativeTime.string(for: date, language: language)].compactMap { $0 }.joined(separator: " · "))
                 .lineLimit(1)
         }
     }

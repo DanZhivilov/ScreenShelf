@@ -9,8 +9,15 @@ final class WindowManager {
     private var windows: [String: NSWindow] = [:]
     private var guards: [String: CloseGuard] = [:]
     private var keyHandlers: [String: (NSEvent) -> Bool] = [:]
+    /// Как обновить заголовки открытого окна после смены языка.
+    private var retitlers: [String: () -> Void] = [:]
 
-    func show<Content: View>(id: String, title: String, size: CGSize,
+    /// Содержимое окон SwiftUI перерисует сам, а заголовки и подписи вкладок — дело AppKit.
+    func languageChanged() {
+        retitlers.values.forEach { $0() }
+    }
+
+    func show<Content: View>(id: String, title: Phrase?, size: CGSize,
                              resizable: Bool = false,
                              toolbar: Bool = false,
                              shouldClose: (() -> Bool)? = nil,
@@ -28,7 +35,7 @@ final class WindowManager {
             hosting.sceneBridgingOptions = [.toolbars, .title]
         }
         let window = NSWindow(contentViewController: hosting)
-        window.title = title
+        window.title = title?.text ?? ""
         window.styleMask = [.titled, .closable, .fullSizeContentView]
         if resizable {
             window.styleMask.formUnion([.resizable, .miniaturizable])
@@ -36,11 +43,15 @@ final class WindowManager {
         window.titlebarAppearsTransparent = !toolbar
         if toolbar { window.toolbarStyle = .unified }
         window.setContentSize(size)
+        if let title {
+            retitlers[id] = { [weak window] in window?.title = title.text }
+        }
         present(window, id: id, shouldClose: shouldClose, onKey: onKey, onClose: onClose)
     }
 
     /// Окно настроек: вкладки в панели, как в системных программах.
-    func showTabs(id: String, title: String, tabs: [NSTabViewItem], onClose: (() -> Void)? = nil) {
+    func showTabs(id: String, title: Phrase, tabs: [(title: Phrase, item: NSTabViewItem)],
+                  onClose: (() -> Void)? = nil) {
         if let window = windows[id] {
             NSApp.activate()
             window.makeKeyAndOrderFront(nil)
@@ -48,11 +59,26 @@ final class WindowManager {
         }
         let controller = NSTabViewController()
         controller.tabStyle = .toolbar
-        controller.tabViewItems = tabs
+        func labelTabs() {
+            for tab in tabs {
+                tab.item.label = tab.title.text
+                tab.item.viewController?.title = tab.title.text
+            }
+        }
+        labelTabs()
+        controller.tabViewItems = tabs.map(\.item)
         let window = NSWindow(contentViewController: controller)
-        window.title = title
+        window.title = title.text
         window.styleMask = [.titled, .closable]
         window.toolbarStyle = .preference
+        retitlers[id] = { [weak window, weak controller] in
+            guard let window, let controller else { return }
+            // До первого переключения вкладок в заголовке название окна, потом — название вкладки.
+            let showsWindowTitle = [title.ru, title.en].contains(window.title)
+            labelTabs()
+            let index = controller.selectedTabViewItemIndex
+            window.title = showsWindowTitle || !tabs.indices.contains(index) ? title.text : tabs[index].title.text
+        }
         present(window, id: id, onClose: onClose)
     }
 
@@ -80,6 +106,7 @@ final class WindowManager {
                 self?.windows[id] = nil
                 self?.guards[id] = nil
                 self?.keyHandlers[id] = nil
+                self?.retitlers[id] = nil
                 // Слушатель больше не нужен — убираем, чтобы не копился.
                 if let token = observer.token {
                     NotificationCenter.default.removeObserver(token)

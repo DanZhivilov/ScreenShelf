@@ -4,10 +4,19 @@ import SwiftUI
 /// Значок в строке меню: буква S на полке с ножками (+ точка, если есть новые скрины).
 /// Шаблонное изображение — macOS сама красит его под светлую/тёмную тему.
 enum MenuBarIcon {
-    static let image = make(dot: false)
-    static let imageWithDot = make(dot: true)
+    private static let image = make(description: "ScreenShelf")
+    private static let withDot: [AppLanguage: NSImage] = {
+        let description = Phrase("ScreenShelf — есть новые скрины", "ScreenShelf — new screenshots")
+        return Dictionary(uniqueKeysWithValues: AppLanguage.allCases.map {
+            ($0, make(dot: true, description: description.text(in: $0)))
+        })
+    }()
 
-    private static func make(dot: Bool) -> NSImage {
+    static func image(dot: Bool, language: AppLanguage) -> NSImage {
+        dot ? withDot[language] ?? image : image
+    }
+
+    private static func make(dot: Bool = false, description: String) -> NSImage {
         let size = NSSize(width: 21, height: 18)
         let image = NSImage(size: size, flipped: false) { _ in
             NSColor.black.setStroke()
@@ -42,7 +51,7 @@ enum MenuBarIcon {
             return true
         }
         image.isTemplate = true
-        image.accessibilityDescription = dot ? "ScreenShelf — есть новые скрины" : "ScreenShelf"
+        image.accessibilityDescription = description
         return image
     }
 }
@@ -52,6 +61,8 @@ struct MenuBarLabel: View {
     @Environment(AppState.self) private var state
 
     var body: some View {
-        Image(nsImage: state.showNewDot && state.hasNewScreens ? MenuBarIcon.imageWithDot : MenuBarIcon.image)
+        Image(nsImage: MenuBarIcon.image(
+            dot: state.showNewDot && state.hasNewScreens, language: state.language
+        ))
     }
 }

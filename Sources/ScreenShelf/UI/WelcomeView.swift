@@ -14,28 +14,29 @@ struct WelcomeView: View {
             VStack(spacing: 6) {
                 Text("ScreenShelf")
                     .font(.system(size: 26, weight: .bold))
-                Text("Порядок в скриншотах")
+                Text(tr("Порядок в скриншотах", "Tidy screenshots, automatically"))
                     .foregroundStyle(.secondary)
             }
 
             VStack(alignment: .leading, spacing: 14) {
                 row("camera.viewfinder",
-                    "Делай скрины как обычно",
-                    "⌘⇧4 — область, ⌘⇧3 — весь экран, ⌘⇧5 — запись. Скрин сам получит понятное имя из текста на нём.")
+                    tr("Делай скрины как обычно", "Take screenshots as usual"),
+                    tr("⌘⇧4 — область, ⌘⇧3 — весь экран, ⌘⇧5 — запись. Скрин сам получит понятное имя из текста на нём.", "⌘⇧4 for a selection, ⌘⇧3 for the whole screen, ⌘⇧5 to record. Each one is named after the text in it."))
                 row("rectangle.stack",
-                    "Полочка всплывёт в углу",
-                    "Перетаскивай скрины в Telegram и куда угодно. Клик по имени — переименовать. Вызвать: \(state.hotKeyPreset.title).")
+                    tr("Полочка всплывёт в углу", "The shelf pops up in the corner"),
+                    tr("Перетаскивай скрины в Telegram и куда угодно. Клик по имени — переименовать. Вызвать: \(state.hotKeyPreset.title).",
+                       "Drag screenshots into Telegram or anywhere else. Click a name to rename it. Open the shelf with \(state.hotKeyPreset.title)."))
                 row("lock.shield",
-                    "Скрины не покидают Мак",
-                    "Текст распознаётся на месте. В интернет — только проверка обновлений. Номера карт, телефоны и почты в имена не попадают.")
+                    tr("Скрины не покидают Мак", "Screenshots never leave your Mac"),
+                    tr("Текст распознаётся на месте. В интернет — только проверка обновлений. Номера карт, телефоны и почты в имена не попадают.", "Text is recognized on your Mac. ScreenShelf only goes online to check for updates. Card numbers, phones, and emails never end up in file names."))
                 row("folder",
-                    "macOS спросит доступ к папке",
-                    "Это папка, куда сохраняются скрины. Нажми «Разрешить».")
+                    tr("macOS спросит доступ к папке", "macOS will ask for folder access"),
+                    tr("Это папка, куда сохраняются скрины. Нажми «Разрешить».", "It’s the folder where your screenshots are saved. Click Allow."))
             }
             .padding(16)
             .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
 
-            Toggle("Запускать при входе в систему", isOn: Binding(
+            Toggle(tr("Запускать при входе в систему", "Open at login"), isOn: Binding(
                 get: { state.launchAtLogin },
                 set: { state.setLaunchAtLogin($0) }
             ))
@@ -44,7 +45,7 @@ struct WelcomeView: View {
             Button {
                 state.finishWelcome()
             } label: {
-                Text("Начать")
+                Text(tr("Начать", "Get Started"))
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.glassProminent)

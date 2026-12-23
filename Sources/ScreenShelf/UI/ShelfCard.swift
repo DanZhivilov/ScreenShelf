@@ -17,9 +17,9 @@ struct ShelfCard: View {
 
     /// Что VoiceOver скажет о карточке.
     private var spokenTitle: String {
-        if processing { return "Новый скрин, даю имя" }
-        if item.failed { return "Не удалось обработать: \(item.displayName)" }
-        return "\(item.title), \(item.category.rawValue)"
+        if processing { return tr("Новый скрин, даю имя", "New screenshot, naming") }
+        if item.failed { return tr("Не удалось обработать: \(item.displayName)", "Couldn’t process: \(item.displayName)") }
+        return "\(item.title), \(item.category.title)"
     }
 
     private var draftBinding: Binding<String> {
@@ -47,7 +47,7 @@ struct ShelfCard: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 if renaming {
-                    TextField("Имя файла", text: draftBinding)
+                    TextField(tr("Имя файла", "File name"), text: draftBinding)
                         .textFieldStyle(.plain)
                         .font(.system(size: 13, weight: .medium))
                         .focused($fieldFocused)
@@ -56,33 +56,33 @@ struct ShelfCard: View {
                 } else if processing {
                     HStack(spacing: 6) {
                         ProgressView().controlSize(.mini)
-                        Text("Даю имя…")
+                        Text(tr("Даю имя…", "Naming…"))
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(.glassSecondary)
                     }
                 } else {
-                    Text(item.failed ? "Не удалось обработать" : item.title)
+                    Text(item.failed ? tr("Не удалось обработать", "Couldn’t process") : item.title)
                         .font(.system(size: 13, weight: .medium))
                         .lineLimit(1)
                 }
 
                 HStack(spacing: 4) {
                     if item.failed {
-                        Text(item.errorText ?? "Ошибка")
+                        Text(item.errorLine)
                             .lineLimit(1)
                     } else {
                         if item.isPinned {
                             Image(systemName: "pin.fill")
                                 .font(.system(size: 9))
-                                .accessibilityLabel("Закреплён наверху")
+                                .accessibilityLabel(tr("Закреплён наверху", "Pinned to top"))
                         }
                         // При наведении место времени занимают кнопки, а имя остаётся целым.
                         if showsActions {
-                            if state.showCategoryBadge { Text(item.category.rawValue) }
+                            if state.showCategoryBadge { Text(item.category.title) }
                         } else {
                             RelativeTimeText(
                                 date: item.date,
-                                prefix: !processing && state.showCategoryBadge ? item.category.rawValue : nil
+                                prefix: !processing && state.showCategoryBadge ? item.category.title : nil
                             )
                         }
                     }
@@ -106,7 +106,7 @@ struct ShelfCard: View {
                             }
                         }
                     )
-                    .help("\(item.displayName)\nНажми, чтобы переименовать")
+                    .help("\(item.displayName)\n" + tr("Нажми, чтобы переименовать", "Click to rename"))
                 }
             }
             .overlay(alignment: .bottomTrailing) {
@@ -114,7 +114,7 @@ struct ShelfCard: View {
             }
 
             if item.failed && hovering {
-                iconButton("folder", help: "Показать в Finder") { state.reveal(item) }
+                iconButton("folder", help: tr("Показать в Finder", "Show in Finder")) { state.reveal(item) }
             }
         }
         .padding(6)
@@ -133,13 +133,13 @@ struct ShelfCard: View {
         .accessibilityAction { if selectable { state.open(item) } }
         .accessibilityActions {
             if selectable {
-                Button(selected ? "Снять выделение" : "Выделить") { shelf.toggleSelection(item.id) }
-                Button("Копировать") { copy() }
-                Button("Переименовать") { shelf.renamingID = item.id }
+                Button(selected ? tr("Снять выделение", "Deselect") : tr("Выделить", "Select")) { shelf.toggleSelection(item.id) }
+                Button(tr("Копировать", "Copy")) { copy() }
+                Button(tr("Переименовать", "Rename")) { shelf.renamingID = item.id }
                 if !item.isVideo {
-                    Button("Редактировать") { state.openEditor(item) }
+                    Button(tr("Редактировать", "Edit")) { state.openEditor(item) }
                 }
-                Button("В корзину") { state.trash(item) }
+                Button(tr("В корзину", "Move to Trash")) { state.trash(item) }
             }
         }
         .onHover { inside in
@@ -214,39 +214,39 @@ struct ShelfCard: View {
     @ViewBuilder
     private var menuItems: some View {
         if selectable {
-            Button("Открыть") { state.open(item) }
-            Button("Переименовать") { shelf.renamingID = item.id }
-            Button("Показать в Finder") { state.reveal(item) }
-            Button(item.isPinned ? "Открепить" : "Закрепить наверху") { state.togglePin(item) }
+            Button(tr("Открыть", "Open")) { state.open(item) }
+            Button(tr("Переименовать", "Rename")) { shelf.renamingID = item.id }
+            Button(tr("Показать в Finder", "Show in Finder")) { state.reveal(item) }
+            Button(item.isPinned ? tr("Открепить", "Unpin") : tr("Закрепить наверху", "Pin to Top")) { state.togglePin(item) }
             if item.isVideo {
-                Button("Сделать GIF") { state.makeGIF(item) }
+                Button(tr("Сделать GIF", "Make GIF")) { state.makeGIF(item) }
             }
             if !item.isVideo {
-                Button("Поверх всех окон") { FloatingShotController.shared.show(item.currentURL) }
-                Button("Пипетка цвета") { FloatingShotController.shared.show(item.currentURL, pickColor: true) }
-                Button("Скрыть личное") { state.redactPrivate(item) }
-                Button("Скопировать текст") { state.copyText(item) }
-                Button("Перевести текст") { state.translateText(item) }
-                Button("Открыть ссылку или QR-код…") { state.findLinks(item) }
+                Button(tr("Поверх всех окон", "Keep on Top")) { FloatingShotController.shared.show(item.currentURL) }
+                Button(tr("Пипетка цвета", "Color Picker")) { FloatingShotController.shared.show(item.currentURL, pickColor: true) }
+                Button(tr("Скрыть личное", "Hide Private Info")) { state.redactPrivate(item) }
+                Button(tr("Скопировать текст", "Copy Text")) { state.copyText(item) }
+                Button(tr("Перевести текст", "Translate Text")) { state.translateText(item) }
+                Button(tr("Открыть ссылку или QR-код…", "Open Link or QR Code…")) { state.findLinks(item) }
                 Divider()
-                Button("Редактировать…") { state.openEditor(item) }
+                Button(tr("Редактировать…", "Edit…")) { state.openEditor(item) }
                 if state.hasEditBackup(item) {
-                    Button("Вернуть как было до правок") { state.restoreEdit(item) }
+                    Button(tr("Вернуть как было до правок", "Revert to Original")) { state.restoreEdit(item) }
                 }
             }
-            Button("Вернуть исходное имя") { state.restoreOriginalName(item) }
+            Button(tr("Вернуть исходное имя", "Restore Original Name")) { state.restoreOriginalName(item) }
             Divider()
-            Button("В корзину", role: .destructive) { state.trash(item) }
+            Button(tr("В корзину", "Move to Trash"), role: .destructive) { state.trash(item) }
         }
     }
 
     private var actions: some View {
         HStack(spacing: 0) {
             if !item.isVideo {
-                iconButton("pencil", help: "Редактировать: скрыть, стрелка, рамка") { state.openEditor(item) }
+                iconButton("pencil", help: tr("Редактировать: скрыть, стрелка, рамка", "Edit: hide, arrow, rectangle")) { state.openEditor(item) }
             }
-            iconButton("doc.on.doc", help: "Копировать") { copy() }
-            iconButton("trash", help: "В корзину") { state.trash(item) }
+            iconButton("doc.on.doc", help: tr("Копировать", "Copy")) { copy() }
+            iconButton("trash", help: tr("В корзину", "Move to Trash")) { state.trash(item) }
             Menu {
                 menuItems
             } label: {
@@ -260,8 +260,8 @@ struct ShelfCard: View {
             .menuIndicator(.hidden)
             .fixedSize()
             .foregroundStyle(.glassSecondary)
-            .help("Ещё: текст, перевод, закрепить")
-            .accessibilityLabel("Ещё")
+            .help(tr("Ещё: текст, перевод, закрепить", "More: text, translate, pin"))
+            .accessibilityLabel(tr("Ещё", "More"))
         }
     }
 
@@ -281,7 +281,7 @@ struct ShelfCard: View {
 
     private func copy() {
         state.copy(item)
-        shelf.showToast("Скопировано", symbol: "doc.on.doc")
+        shelf.showToast(Phrase("Скопировано", "Copied"), symbol: "doc.on.doc")
     }
 
     private func commitRename() {

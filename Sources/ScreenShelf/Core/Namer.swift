@@ -6,23 +6,25 @@ struct NameInput {
     var date: Date
     var isVideo: Bool
     var duration: Double?
+    var language: AppLanguage = .current
 }
 
 enum Namer {
     static let maxLength = 60
-    static let fallbackApp = "скрин"
+    static let fallbackApp = Phrase("скрин", "screenshot")
+    static let recording = Phrase("запись", "recording")
 
     static func baseName(_ input: NameInput) -> String {
         let stamp = timestamp(input.date)
         if input.isVideo {
-            var parts = ["запись", stamp]
+            var parts = [recording.text(in: input.language), stamp]
             if let duration = input.duration {
-                parts.append(formatDuration(duration))
+                parts.append(formatDuration(duration, language: input.language))
             }
             return limit(parts)
         }
         let cleanedApp = sanitize(input.appShort ?? "")
-        let app = cleanedApp.isEmpty ? fallbackApp : cleanedApp
+        let app = cleanedApp.isEmpty ? fallbackApp.text(in: input.language) : cleanedApp
         let words = keywords(from: input.lines)
         if words.count >= 2 {
             return limit([app] + words)
@@ -116,8 +118,12 @@ enum Namer {
         stampFormatter.string(from: date)
     }
 
-    static func formatDuration(_ seconds: Double) -> String {
+    /// 1м20с / 1m20s
+    static func formatDuration(_ seconds: Double, language: AppLanguage) -> String {
         let total = max(0, Int(seconds.rounded()))
-        return total < 60 ? "\(total)с" : "\(total / 60)м\(total % 60)с"
+        let phrase = total < 60
+            ? Phrase("\(total)с", "\(total)s")
+            : Phrase("\(total / 60)м\(total % 60)с", "\(total / 60)m\(total % 60)s")
+        return phrase.text(in: language)
     }
 }

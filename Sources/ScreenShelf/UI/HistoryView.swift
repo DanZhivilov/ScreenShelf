@@ -2,14 +2,20 @@ import AppKit
 import Observation
 import SwiftUI
 
-enum HistoryFilter: String, CaseIterable, Identifiable {
-    case all = "Все"
-    case pinned = "Закреплённые"
-    case today = "Сегодня"
-    case week = "Неделя"
-    case video = "Видео"
+enum HistoryFilter: CaseIterable, Identifiable {
+    case all, pinned, today, week, video
 
-    var id: String { rawValue }
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .all: tr("Все", "All")
+        case .pinned: tr("Закреплённые", "Pinned")
+        case .today: tr("Сегодня", "Today")
+        case .week: tr("Неделя", "This Week")
+        case .video: tr("Видео", "Videos")
+        }
+    }
 }
 
 /// Состояние окна «История». Превью живут только пока окно открыто.
@@ -61,15 +67,15 @@ struct HistoryView: View {
                 Group {
                     if browser.query.isEmpty {
                         ContentUnavailableView(
-                            "Здесь пока пусто",
+                            tr("Здесь пока пусто", "No Screenshots Yet"),
                             systemImage: "photo.on.rectangle",
-                            description: Text("Сделай скрин — ⌘⇧4, и он появится тут.")
+                            description: Text(tr("Сделай скрин — ⌘⇧4, и он появится тут.", "Press ⌘⇧4 to take one, and it’ll show up here."))
                         )
                     } else {
                         ContentUnavailableView(
-                            "Ничего не нашлось",
+                            tr("Ничего не нашлось", "No Results"),
                             systemImage: "magnifyingglass",
-                            description: Text("Попробуй другое слово или фильтр «Все».")
+                            description: Text(tr("Попробуй другое слово или фильтр «Все».", "Try another word or the All filter."))
                         )
                     }
                 }
@@ -98,23 +104,23 @@ struct HistoryView: View {
                 .opacity(0)
                 .allowsHitTesting(false)
         }
-        .navigationTitle("История")
-        .navigationSubtitle("\(visible.count) \(AppState.plural(visible.count, "скрин", "скрина", "скринов"))")
-        .searchable(text: $browser.query, placement: .toolbar, prompt: "Имя или текст")
+        .navigationTitle(tr("История", "History"))
+        .navigationSubtitle(Phrase.screenshots(visible.count).text)
+        .searchable(text: $browser.query, placement: .toolbar, prompt: tr("Имя или текст", "Name or text"))
         .searchFocused($searchFocused)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                Picker("Фильтр", selection: $browser.filter) {
+                Picker(tr("Фильтр", "Filter"), selection: $browser.filter) {
                     ForEach(HistoryFilter.allCases) { filter in
-                        Text(filter.rawValue).tag(filter)
+                        Text(filter.title).tag(filter)
                     }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
             }
             ToolbarItem(placement: .primaryAction) {
-                Button("Открыть папку скринов", systemImage: "folder") { state.openRoot() }
-                    .help("Открыть папку скринов")
+                Button(tr("Открыть папку скринов", "Open Screenshots Folder"), systemImage: "folder") { state.openRoot() }
+                    .help(tr("Открыть папку скринов", "Open Screenshots Folder"))
             }
         }
     }
@@ -161,30 +167,30 @@ private struct HistoryTile: View {
             .foregroundStyle(.secondary)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(item.failed ? "Не удалось обработать: \(item.displayName)" : item.title)
+        .accessibilityLabel(item.failed ? tr("Не удалось обработать: \(item.displayName)", "Couldn’t process: \(item.displayName)") : item.title)
         .accessibilityValue(RelativeTime.string(for: item.date))
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { if !item.failed { state.open(item) } }
         .contextMenu {
             if !item.failed {
-                Button("Открыть") { state.open(item) }
-                Button("Показать в Finder") { state.reveal(item) }
-                Button(item.isPinned ? "Открепить" : "Закрепить наверху") { state.togglePin(item) }
-                Button("Копировать") { state.copy(item) }
+                Button(tr("Открыть", "Open")) { state.open(item) }
+                Button(tr("Показать в Finder", "Show in Finder")) { state.reveal(item) }
+                Button(item.isPinned ? tr("Открепить", "Unpin") : tr("Закрепить наверху", "Pin to Top")) { state.togglePin(item) }
+                Button(tr("Копировать", "Copy")) { state.copy(item) }
                 if item.isVideo {
-                    Button("Сделать GIF") { state.makeGIF(item) }
+                    Button(tr("Сделать GIF", "Make GIF")) { state.makeGIF(item) }
                 }
                 if !item.isVideo {
-                    Button("Поверх всех окон") { FloatingShotController.shared.show(item.currentURL) }
-                    Button("Скрыть личное") { state.redactPrivate(item) }
-                    Button("Скопировать текст") { state.copyText(item) }
-                    Button("Перевести текст") { state.translateText(item) }
-                    Button("Открыть ссылку или QR-код…") { state.findLinks(item) }
-                    Button("Редактировать…") { state.openEditor(item) }
+                    Button(tr("Поверх всех окон", "Keep on Top")) { FloatingShotController.shared.show(item.currentURL) }
+                    Button(tr("Скрыть личное", "Hide Private Info")) { state.redactPrivate(item) }
+                    Button(tr("Скопировать текст", "Copy Text")) { state.copyText(item) }
+                    Button(tr("Перевести текст", "Translate Text")) { state.translateText(item) }
+                    Button(tr("Открыть ссылку или QR-код…", "Open Link or QR Code…")) { state.findLinks(item) }
+                    Button(tr("Редактировать…", "Edit…")) { state.openEditor(item) }
                 }
                 Divider()
             }
-            Button("В корзину", role: .destructive) { state.trash(item) }
+            Button(tr("В корзину", "Move to Trash"), role: .destructive) { state.trash(item) }
         }
         .task(id: item.currentURL) {
             if let image = await Self.loadThumbnail(item) {

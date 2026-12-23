@@ -13,7 +13,7 @@ enum Stitcher {
     /// Сколько скринов можно склеить за раз.
     static let maxCount = 20
 
-    /// Создаёт рядом с первым скрином файл `<имя>-склейка.png` и возвращает его адрес.
+    /// Создаёт рядом с первым скрином файл `<имя>-склейка.png` (`-stitched.png`) и возвращает его адрес.
     static func stitch(_ urls: [URL]) throws -> URL {
         let urls = Array(urls.prefix(maxCount))
         guard urls.count >= 2, let first = urls.first else { throw Failure.read }
@@ -75,7 +75,7 @@ enum Stitcher {
 
         guard let output = context.makeImage() else { throw Failure.draw }
 
-        let base = first.deletingPathExtension().lastPathComponent + "-склейка"
+        let base = first.deletingPathExtension().lastPathComponent + tr("-склейка", "-stitched")
         let destinationURL = FileOrganizer.uniqueURL(
             in: first.deletingLastPathComponent(), base: base, ext: "png"
         )

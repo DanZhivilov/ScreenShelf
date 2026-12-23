@@ -13,7 +13,7 @@ struct EditorView: View {
         VStack(spacing: 0) {
             canvas
             if let error = model.errorText {
-                Text(error)
+                Text(error.text)
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.red)
                     .padding(.bottom, 6)
@@ -200,7 +200,7 @@ struct EditorView: View {
     private func textField(_ editing: TextEditing, place: Layout) -> some View {
         let origin = place.point(editing.point)
         let font = AnnotationPainter.font(size: max(editing.size * place.scale, 6))
-        return TextField("Текст", text: Binding(get: { model.textDraft }, set: { model.textDraft = $0 }))
+        return TextField(tr("Текст", "Text"), text: Binding(get: { model.textDraft }, set: { model.textDraft = $0 }))
             .textFieldStyle(.plain)
             .font(Font(font as CTFont))
             .foregroundStyle(Color(cgColor: editing.ink.cgColor))
@@ -260,7 +260,7 @@ struct EditorView: View {
                     EditorIconButton(
                         symbol: "wand.and.stars",
                         selected: false,
-                        help: "Найти и скрыть личное: карты, телефоны, почты, суммы, токены"
+                        help: tr("Найти и скрыть личное: карты, телефоны, почты, суммы, токены", "Find and hide private info: cards, phones, emails, amounts, tokens")
                     ) {
                         model.addPrivateBlurs()
                     }
@@ -277,13 +277,13 @@ struct EditorView: View {
                 }
 
                 HStack(spacing: 2) {
-                    EditorIconButton(symbol: "arrow.uturn.backward", selected: false, help: "Отменить — ⌘Z") {
+                    EditorIconButton(symbol: "arrow.uturn.backward", selected: false, help: tr("Отменить — ⌘Z", "Undo — ⌘Z")) {
                         model.undo()
                     }
                     .keyboardShortcut(model.isTyping ? nil : KeyboardShortcut("z", modifiers: .command))
                     .disabled(!model.canUndo)
 
-                    EditorIconButton(symbol: "arrow.uturn.forward", selected: false, help: "Повторить — ⇧⌘Z") {
+                    EditorIconButton(symbol: "arrow.uturn.forward", selected: false, help: tr("Повторить — ⇧⌘Z", "Redo — ⇧⌘Z")) {
                         model.redo()
                     }
                     .keyboardShortcut(model.isTyping ? nil : KeyboardShortcut("z", modifiers: [.command, .shift]))
@@ -291,7 +291,7 @@ struct EditorView: View {
                 }
                 .glassGroup("history", in: glass)
 
-                Button("Отмена") {
+                Button(tr("Отмена", "Cancel")) {
                     if model.tool == .crop {
                         model.cancelCrop()
                     } else {
@@ -310,7 +310,7 @@ struct EditorView: View {
                     }
                 } label: {
                     ZStack {
-                        Text(model.tool == .crop ? "Обрезать" : "Готово").opacity(model.saving ? 0 : 1)
+                        Text(model.tool == .crop ? tr("Обрезать", "Crop") : tr("Готово", "Done")).opacity(model.saving ? 0 : 1)
                         if model.saving {
                             ProgressView().controlSize(.small)
                         }
@@ -352,10 +352,10 @@ struct EditorView: View {
         case .blur:
             blurOptions.padding(.horizontal, 6).glassGroup("options", in: glass)
         case .crop:
-            Button("Сбросить") { model.resetCrop() }
+            Button(tr("Сбросить", "Reset")) { model.resetCrop() }
                 .buttonStyle(.glass)
                 .glassEffectID("options", in: glass)
-            hint("Тяни углы и края. С Shift — квадрат.")
+            hint(tr("Тяни углы и края. С Shift — квадрат.", "Drag the corners or edges. Hold Shift for a square."))
         case .select:
             if let selected = model.selected {
                 HStack(spacing: 8) {
@@ -364,7 +364,7 @@ struct EditorView: View {
                     } else {
                         inkOptions(activeInk: selected.ink)
                     }
-                    EditorIconButton(symbol: "trash", selected: false, help: "Удалить — ⌫") {
+                    EditorIconButton(symbol: "trash", selected: false, help: tr("Удалить — ⌫", "Delete — ⌫")) {
                         model.deleteSelected()
                     }
                     .keyboardShortcut(model.isTyping ? nil : KeyboardShortcut(.delete, modifiers: []))
@@ -379,7 +379,7 @@ struct EditorView: View {
 
     private var blurOptions: some View {
         HStack(spacing: 12) {
-            Picker("Как скрывать", selection: Binding(get: { model.blurKind }, set: { model.blurKind = $0 })) {
+            Picker(tr("Как скрывать", "Hide style"), selection: Binding(get: { model.blurKind }, set: { model.blurKind = $0 })) {
                 ForEach(BlurKind.allCases) { kind in
                     Text(kind.title).tag(kind)
                 }
@@ -393,7 +393,7 @@ struct EditorView: View {
                 Image(systemName: "circle.dotted")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
-                Slider(value: Binding(get: { model.blurStrength }, set: { model.blurStrength = $0 }), in: 0...1) { Text("Сила") }
+                Slider(value: Binding(get: { model.blurStrength }, set: { model.blurStrength = $0 }), in: 0...1) { Text(tr("Сила", "Strength")) }
                     .labelsHidden()
                     .controlSize(.small)
                     .frame(minWidth: 50, idealWidth: 100, maxWidth: 100)
@@ -401,7 +401,7 @@ struct EditorView: View {
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }
-            .help("Сила: на максимуме — гладкое пятно")
+            .help(tr("Сила: на максимуме — гладкое пятно", "Strength: at maximum, a smooth blur"))
         }
     }
 
@@ -507,6 +507,11 @@ private struct EditorBackgroundDot: View {
     let selected: Bool
     let action: () -> Void
 
+    private var title: String {
+        guard let style else { return tr("Без фона", "No background") }
+        return tr("Фон: \(style.title)", "Background: \(style.title)")
+    }
+
     var body: some View {
         Button(action: action) {
             ZStack {
@@ -532,8 +537,8 @@ private struct EditorBackgroundDot: View {
             .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .help(style.map { "Фон: \($0.rawValue)" } ?? "Без фона")
-        .accessibilityLabel(style.map { "Фон: \($0.rawValue)" } ?? "Без фона")
+        .help(title)
+        .accessibilityLabel(title)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -556,8 +561,8 @@ private struct EditorWidthButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("Размер: \(width.title.lowercased())")
-        .accessibilityLabel("Размер: \(width.title.lowercased())")
+        .help(tr("Размер: \(width.title.lowercased())", "Size: \(width.title.lowercased())"))
+        .accessibilityLabel(tr("Размер: \(width.title.lowercased())", "Size: \(width.title.lowercased())"))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

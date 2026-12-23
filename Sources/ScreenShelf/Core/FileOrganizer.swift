@@ -21,6 +21,16 @@ enum FileOrganizer {
             .appendingPathComponent(category.rawValue, isDirectory: true)
     }
 
+    static let archiveName = Phrase("Архив ScreenShelf", "ScreenShelf Archive")
+
+    /// Папка архива внутри папки скринов. Уже созданную используем при любом языке,
+    /// чтобы после переключения архив не разъехался на две папки.
+    static func archiveFolder(in root: URL, language: AppLanguage) -> URL {
+        let candidates = [archiveName.ru, archiveName.en].map { root.appendingPathComponent($0, isDirectory: true) }
+        return candidates.first { fm.fileExists(atPath: $0.path) }
+            ?? root.appendingPathComponent(archiveName.text(in: language), isDirectory: true)
+    }
+
     static func uniqueURL(in dir: URL, base: String, ext: String) -> URL {
         func make(_ name: String) -> URL {
             ext.isEmpty ? dir.appendingPathComponent(name) : dir.appendingPathComponent(name).appendingPathExtension(ext)

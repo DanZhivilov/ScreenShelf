@@ -12,6 +12,16 @@ enum BeautyStyle: String, CaseIterable, Identifiable, Sendable, Codable {
 
     var id: String { rawValue }
 
+    /// Для показа. rawValue сохраняется в файлы — его не меняем.
+    var title: String {
+        switch self {
+        case .sunset: tr("Закат", "Sunset")
+        case .ocean: tr("Океан", "Ocean")
+        case .mint: tr("Мята", "Mint")
+        case .graphite: tr("Графит", "Graphite")
+        }
+    }
+
     /// Цвета градиента (sRGB 0…1): от левого верхнего угла к правому нижнему.
     var colors: [(Double, Double, Double)] {
         switch self {
@@ -89,14 +99,14 @@ enum Beautifier {
         return context.makeImage()
     }
 
-    /// Создаёт рядом с исходником файл `<имя>-красиво.png` и возвращает его адрес.
+    /// Создаёт рядом с исходником файл `<имя>-красиво.png` (`-styled.png`) и возвращает его адрес.
     static func render(_ source: URL, style: BeautyStyle) throws -> URL {
         guard let imageSource = CGImageSourceCreateWithURL(source as CFURL, nil),
               let image = CGImageSourceCreateImageAtIndex(imageSource, 0, nil)
         else { throw Failure.read }
         guard let output = compose(image, style: style) else { throw Failure.draw }
 
-        let base = source.deletingPathExtension().lastPathComponent + "-красиво"
+        let base = source.deletingPathExtension().lastPathComponent + tr("-красиво", "-styled")
         let destinationURL = FileOrganizer.uniqueURL(
             in: source.deletingLastPathComponent(), base: base, ext: "png"
         )
