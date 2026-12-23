@@ -1,0 +1,4 @@
+/* Пункты «Службы» в Finder. Ключ — NSMenuItem из Info.plist. Язык выбирает macOS, а не настройка ScreenShelf. */
+"ScreenShelf: скрыть личное" = "ScreenShelf: Hide Private Info";
+"ScreenShelf: на полочку" = "ScreenShelf: Add to Shelf";
+"ScreenShelf: поверх всех окон" = "ScreenShelf: Keep on Top";

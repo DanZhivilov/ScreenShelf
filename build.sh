@@ -35,6 +35,8 @@ if [ ! -f build/AppIcon.icns ] || [ ScreenShelf-icon.png -nt build/AppIcon.icns 
     iconutil -c icns "$ICONSET" -o build/AppIcon.icns
 fi
 cp build/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+# Названия пунктов «Службы» в Finder на двух языках (до подписи: потом менять .app нельзя).
+cp -R Support/ru.lproj Support/en.lproj "$APP/Contents/Resources/"
 
 echo "▸ Подпись..."
 # Постоянный сертификат (создаётся один раз: ./setup-signing.sh).
