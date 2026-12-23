@@ -10,7 +10,7 @@
 - **Private by design.** Card numbers, phones, emails, amounts and tokens never end up in a file name. Text is recognized on-device and screenshots never leave your Mac. The only network call is a daily update check (can be turned off).
 - **The shelf.** Right after a screenshot, a Liquid Glass shelf pops up in the corner: drag the shot into Telegram, copy, rename or trash it.
 - **Multi-select.** Select several shots and drag or send them together.
-- **Pin, undo, stitch.** Pin important shots to the top (they never get pushed out), undo a delete in one click, stitch several shots into one long image.
+- **Pin and undo.** Pin important shots to the top (they never get pushed out), undo a delete in one click.
 - **Search and archive.** Find any shot by the text in it (personal data is never stored). Optionally move old unpinned shots into an archive folder — nothing is ever deleted.
 - **Hide private info in one click.** Card numbers, phones, emails, amounts and tokens on a screenshot get blurred automatically, as regular editor edits you can adjust later.
 - **Translate** the text on a screenshot with Apple's on-device translator.
@@ -19,6 +19,7 @@
 - **Customizable.** Glass color (6 presets or any from the palette), opacity, auto-hide from 1 to 60 seconds, with live preview while settings are open.
 - **Resizable.** Drag the top-left corner to make it wider and taller (up to 8 cards); double-click to reset.
 - **Lightweight.** No background polling, only file-system events. 0% CPU and zero wake-ups when idle; the app is 1.4 MB.
+- **English and Russian.** Switch the language in Settings → General; it changes instantly, no restart.
 - **One-click updates** with release notes.
 
 ## Install
@@ -50,20 +51,20 @@ bash build.sh --run
 | Click the image | Select (multiple allowed) |
 | Double-click | Open |
 | Drag | Drag file(s) into any app |
-| Right-click | Show in Finder, pin to top, copy text, open a link or QR code, restore original name |
-| Text button on hover | Copy all text from the screenshot (recognized on-device) |
-| Select 2+ shots → stack button | Stitch them into one long image |
-| Trash → "Вернуть" | Undo the delete |
+| Right-click | Show in Finder, Pin to Top, Keep on Top, Color Picker, Hide Private Info, Copy Text, Translate Text, Open Link or QR Code, Edit, Restore Original Name |
+| Buttons on hover | Edit, Copy, Move to Trash, More |
+| Select shots → ⋯ button | Keep on Top or Make PDF |
+| Move to Trash → Undo | Bring the screenshot back |
 | Magnifier in the header | Search all history by name, app or text on the screenshot |
-| Grid button / ⌘Y in the menu | History window: all shots in a grid with search and filters |
+| Grid button / Screenshot History… in the menu | History window: all shots in a grid with search and filters |
 | ⌥⇧C (turn on in Settings) | Copy the latest screenshot without opening the shelf |
 | ⌥⇧S | Show / hide the shelf |
 | Top-left corner | Resize the shelf |
 
-ScreenShelf watches the folder where macOS saves screenshots. To change it: ⌘⇧5 → Options → Save to, then "Reload screenshot folder" in the menu-bar icon.
+ScreenShelf watches the folder where macOS saves screenshots. To change it: ⌘⇧5 → Options → Save to, then reopen ScreenShelf.
 
 ## How it works
 
 Swift + SwiftUI as a Swift Package, no Xcode project. Text recognition with Vision, the shelf is an `NSPanel` with `glassEffect`. Tests: `swift test`.
 
-The app UI is in Russian.
+The app UI is in English and Russian. On first launch it follows your system language; change it any time in Settings → General → Language. The Finder Services items always follow the macOS language.
