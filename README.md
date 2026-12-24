@@ -6,6 +6,7 @@
 
 ### Your Mac screenshots, already named.
 
+A menu bar app that names your screenshots, keeps them at hand and finds them by the words inside.<br>
 Free and open source. Everything stays on your Mac.
 
 [![Latest release](https://img.shields.io/github/v/release/DanZhivilov/ScreenShelf?label=release&color=f3bf4b)](https://github.com/DanZhivilov/ScreenShelf/releases/latest)
@@ -13,17 +14,29 @@ Free and open source. Everything stays on your Mac.
 ![Apple silicon](https://img.shields.io/badge/Apple%20silicon-M1%20or%20later-1e1704)
 [![MIT license](https://img.shields.io/badge/license-MIT-1e1704)](LICENSE)
 
-**[Install](#install)** &nbsp;&nbsp; [Features](#features) &nbsp;&nbsp; [Privacy](#privacy-and-security) &nbsp;&nbsp; [FAQ](#faq) &nbsp;&nbsp; [Telegram](https://t.me/DanZhivilov)
+**[Install](#install)** &nbsp;&nbsp; [How it works](#how-it-works) &nbsp;&nbsp; [Features](#features) &nbsp;&nbsp; [Privacy](#privacy-and-security) &nbsp;&nbsp; [FAQ](#faq) &nbsp;&nbsp; [Telegram](https://t.me/DanZhivilov)
 
 <br>
 
-<img src="docs/images/demo.gif" width="830" alt="Taking a screenshot of an error. It appears on the shelf, gets the name Safari checkout failed line total, and is dragged into a chat.">
+<img src="docs/images/demo.gif" width="830" alt="Taking a screenshot of an error. It appears on the shelf, its date name turns into Safari checkout failed line total, and is dragged into a chat.">
 
 </div>
 
 <br>
 
-macOS calls every screenshot something like `Screenshot 2026-12-24 at 10.12.00 AM.png`. ScreenShelf reads the text in it, gives it a real name and puts it on a small shelf in the corner, ready to drag into any app.
+You took that screenshot last week. Now you need it, and the folder is full of files called `Screenshot 2026-12-23 at 5.47.36 PM.png`.
+
+ScreenShelf fixes that. It reads the text in every new screenshot, names the file after it and keeps the latest ones on a small shelf in the corner of your screen.
+
+<img src="docs/images/compare.png" alt="The same six screenshots in two folders. Without ScreenShelf they are named by date and time. With ScreenShelf they have names like notes-lemon-pasta-recipe-black.">
+
+## How it works
+
+1. **Take a screenshot as usual.** Same shortcuts, same folder. There is nothing new to learn.
+2. **It gets a name.** ScreenShelf uses the app you were in and the text in the picture, usually in under a second.
+3. **Use it right away.** Drag it from the shelf into a chat, an email or a project. Need it later? Search for a word you remember from it.
+
+Only new screenshots are renamed. The files you already have stay as they are, and you can always restore the original name.
 
 ## Install
 
@@ -52,8 +65,8 @@ On first launch, keep your current screenshots folder or pick another one, and a
 
 <table>
 <tr>
-<td width="50%"><img src="docs/images/search.png" alt="Searching the shelf for the word undefined finds one screenshot"></td>
-<td width="50%"><img src="docs/images/hide.png" alt="A customer phone number blurred in the editor"></td>
+<td width="50%"><img src="docs/images/search.gif" alt="Typing the word undefined in the shelf search leaves one matching screenshot"></td>
+<td width="50%"><img src="docs/images/hide.gif" alt="One click on Hide Private Info blurs a customer phone number"></td>
 </tr>
 <tr>
 <td valign="top"><b>Search inside screenshots.</b> Find any of them by name, app or a word you remember seeing.</td>
