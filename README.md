@@ -13,7 +13,7 @@ Free and open source. Everything stays on your Mac.
 ![Apple silicon](https://img.shields.io/badge/Apple%20silicon-M1%20or%20later-1e1704)
 [![MIT license](https://img.shields.io/badge/license-MIT-1e1704)](LICENSE)
 
-**[Install](#install)** &nbsp;&nbsp; [Features](#features) &nbsp;&nbsp; [Privacy](#privacy-and-security) &nbsp;&nbsp; [FAQ](#faq)
+**[Install](#install)** &nbsp;&nbsp; [Features](#features) &nbsp;&nbsp; [Privacy](#privacy-and-security) &nbsp;&nbsp; [FAQ](#faq) &nbsp;&nbsp; [Telegram](https://t.me/DanZhivilov)
 
 <br>
 
@@ -145,6 +145,8 @@ ScreenShelf is a Swift package built with SwiftUI, AppKit and Vision.
 ## Feedback
 
 Found a bug or have an idea? [Open an issue](https://github.com/DanZhivilov/ScreenShelf/issues/new/choose). Please hide anything private in screenshots you attach.
+
+Questions are welcome in Telegram: [@DanZhivilov](https://t.me/DanZhivilov). English or Russian, both are fine.
 
 If ScreenShelf saves you time, a star helps other people find it.
 
