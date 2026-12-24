@@ -1,24 +1,29 @@
 <div align="center">
 
-<img src="ScreenShelf-icon.png" width="112" alt="ScreenShelf icon">
+<img src="ScreenShelf-icon.png" width="128" alt="ScreenShelf icon">
 
 # ScreenShelf
 
-**Your Mac screenshots, named and within reach.**
+### Your Mac screenshots, already named.
 
-[![Latest release](https://img.shields.io/github/v/release/DanZhivilov/ScreenShelf?label=release)](https://github.com/DanZhivilov/ScreenShelf/releases/latest)
-![macOS 26+](https://img.shields.io/badge/macOS-26%2B-black?logo=apple)
-![Apple silicon](https://img.shields.io/badge/Apple%20silicon-M1%20or%20later-black)
+Free and open source. Everything stays on your Mac.
 
-[Install](#install) · [Features](#features) · [Privacy](#privacy-and-security) · [FAQ](#faq)
+[![Latest release](https://img.shields.io/github/v/release/DanZhivilov/ScreenShelf?label=release&color=f3bf4b)](https://github.com/DanZhivilov/ScreenShelf/releases/latest)
+![macOS 26 or later](https://img.shields.io/badge/macOS-26%2B-1e1704?logo=apple)
+![Apple silicon](https://img.shields.io/badge/Apple%20silicon-M1%20or%20later-1e1704)
+[![MIT license](https://img.shields.io/badge/license-MIT-1e1704)](LICENSE)
 
-<img src="docs/images/shelf.png" width="660" alt="The ScreenShelf shelf in the corner of the screen with five named screenshots">
+**[Install](#install)** &nbsp;&nbsp; [Features](#features) &nbsp;&nbsp; [Privacy](#privacy-and-security) &nbsp;&nbsp; [FAQ](#faq)
+
+<br>
+
+<img src="docs/images/demo.gif" width="830" alt="Taking a screenshot of an error. It appears on the shelf, gets the name Safari checkout failed line total, and is dragged into a chat.">
 
 </div>
 
-Take a screenshot as usual. ScreenShelf reads the text in it, gives the file a real name and puts it on a small shelf in the corner, ready to drag into any app.
+<br>
 
-`Screenshot 2026-12-24 at 10.12.00 AM.png` → `notes-lemon-pasta-recipe-black.png`
+macOS calls every screenshot something like `Screenshot 2026-12-24 at 10.12.00 AM.png`. ScreenShelf reads the text in it, gives it a real name and puts it on a small shelf in the corner, ready to drag into any app.
 
 ## Install
 
@@ -45,16 +50,40 @@ On first launch, keep your current screenshots folder or pick another one, and a
 
 ## Features
 
-- **Meaningful names.** Built from the text on the screenshot and the app you took it in.
-- **The shelf.** Drag, copy, rename, pin or delete a screenshot right after taking it. Select several to move them together.
-- **Hide private info.** Blur card numbers, phones, emails, amounts and tokens in one click.
+<table>
+<tr>
+<td width="50%"><img src="docs/images/search.png" alt="Searching the shelf for the word undefined finds one screenshot"></td>
+<td width="50%"><img src="docs/images/hide.png" alt="A customer phone number blurred in the editor"></td>
+</tr>
+<tr>
+<td valign="top"><b>Search inside screenshots.</b> Find any of them by name, app or a word you remember seeing.</td>
+<td valign="top"><b>Hide private info.</b> Blur phones, card numbers, emails, amounts and tokens before you share.</td>
+</tr>
+</table>
+
+<table>
+<tr>
+<td width="33%"><img src="docs/images/drag.jpg" alt="Four images dragged from the shelf into a project"></td>
+<td width="33%"><img src="docs/images/keep-on-top.jpg" alt="A cheat sheet floating above a code editor"></td>
+<td width="33%"><img src="docs/images/pick-color.jpg" alt="Picking a color from a photo of a vase"></td>
+</tr>
+<tr>
+<td valign="top"><b>Drag several at once.</b> Drop in your own images and videos too.</td>
+<td valign="top"><b>Keep on top.</b> Float a screenshot above other windows while you work.</td>
+<td valign="top"><b>Pick a color.</b> Click any pixel to copy its HEX.</td>
+</tr>
+</table>
+
+**And also**
+
 - **Editor.** Arrows, frames, text, crop, blur and backgrounds. Edits stay changeable and the original is kept.
-- **Search.** Find any screenshot by its name, app or the text on it.
 - **Copy and translate text.** Get the text, links and QR codes out of a screenshot.
-- **Keep on top.** Float a screenshot above other windows while you work.
 - **Screen recordings.** Named too, and easy to turn into a GIF.
+- **Your folder.** Keep the one macOS uses, or pick another in Settings.
+- **Any macOS language.** Text is read in more than 20 languages. The app is in English and Russian.
 - **Light.** Reacts to file system events instead of polling, so it uses no CPU when idle.
-- **English and Russian.** Switch any time in Settings → General.
+
+### A closer look
 
 | History | Editor |
 |---|---|
@@ -116,3 +145,9 @@ ScreenShelf is a Swift package built with SwiftUI, AppKit and Vision.
 ## Feedback
 
 Found a bug or have an idea? [Open an issue](https://github.com/DanZhivilov/ScreenShelf/issues/new/choose). Please hide anything private in screenshots you attach.
+
+If ScreenShelf saves you time, a star helps other people find it.
+
+## License
+
+[MIT](LICENSE)
