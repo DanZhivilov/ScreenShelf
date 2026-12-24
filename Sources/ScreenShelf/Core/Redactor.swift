@@ -51,8 +51,7 @@ enum Redactor {
     /// Areas with private data, in pixels of an image of pixelSize (origin at the top left).
     static func sensitiveRects(in image: CGImage, pixelSize: CGSize) -> [CGRect] {
         let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.recognitionLanguages = ["ru-RU", "en-US"]
+        RecognitionLanguages.configure(request)
         // Digits matter more than words: autocorrection could "fix" a number.
         request.usesLanguageCorrection = false
         let handler = VNImageRequestHandler(cgImage: image, options: [:])

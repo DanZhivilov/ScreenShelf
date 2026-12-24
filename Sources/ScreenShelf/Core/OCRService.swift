@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreText
 import Foundation
 import Vision
 
@@ -16,52 +17,74 @@ private final class ResumeOnce: @unchecked Sendable {
 }
 
 enum OCRService {
-    /// Warm-up for the very first launch: macOS prepares the recognition models once per user,
-    /// which can take longer than the timeout below. Done during the welcome window,
-    /// so the first screenshot already gets a real name.
-    static func warmUp() {
+    /// macOS prepares the recognition model once for every new build of the app, which takes up to
+    /// half a minute. Done right after an install or update, so the first screenshot doesn't wait.
+    static func warmUpIfNeeded() {
+        let info = Bundle.main.infoDictionary
+        let build = "\(info?["CFBundleVersion"] ?? "") \(info?["ScreenShelfBuilt"] ?? "")"
+        let key = "recognitionReadyBuild"
+        guard UserDefaults.standard.string(forKey: key) != build else { return }
         DispatchQueue.global(qos: .userInitiated).async {
-            let width = 320, height = 80
-            guard let context = CGContext(
-                data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
-            ) else { return }
-            context.setFillColor(gray: 1, alpha: 1)
-            context.fill(CGRect(x: 0, y: 0, width: width, height: height))
-            guard let image = context.makeImage() else { return }
+            // The model loads only when there is something to read, so a blank image isn't enough.
+            guard let image = sampleImage() else { return }
             let started = Date()
-            _ = perform(on: image)
-            DebugLog.write("ocr warm-up: \(String(format: "%.1f", Date().timeIntervalSince(started)))s")
+            let lines = perform(on: image)
+            DebugLog.write("ocr warm-up: \(String(format: "%.1f", Date().timeIntervalSince(started)))s, lines: \(lines.count)")
+            if !lines.isEmpty { UserDefaults.standard.set(build, forKey: key) }
         }
     }
 
-    /// Recognizes text once, with low priority and a timeout.
+    private static func sampleImage() -> CGImage? {
+        guard let context = CGContext(
+            data: nil, width: 640, height: 120, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
+        ) else { return nil }
+        context.setFillColor(gray: 1, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 640, height: 120))
+        let font = CTFontCreateWithName("Helvetica" as CFString, 40, nil)
+        let text = NSAttributedString(string: "Привет Hello 2026", attributes: [
+            NSAttributedString.Key(kCTFontAttributeName as String): font,
+        ])
+        context.textPosition = CGPoint(x: 20, y: 45)
+        CTLineDraw(CTLineCreateWithAttributedString(text), context)
+        return context.makeImage()
+    }
+
+    /// Recognizes text for a name. If the user's languages give nothing, tries any language,
+    /// but not for long: a name is needed now, and the model will be ready next time.
     static func recognize(url: URL, timeout: TimeInterval = 45) async -> [OCRLine] {
         // 1600 px is enough for a file name and takes a third less work.
         guard let image = Thumbnailer.cgImage(url: url, maxPixelSize: 1600) else { return [] }
-        return await withCheckedContinuation { continuation in
+        let lines = await recognize(image, anyLanguage: false, timeout: timeout)
+        guard let lines, lines.isEmpty else { return lines ?? [] }
+        return await recognize(image, anyLanguage: true, timeout: 4) ?? []
+    }
+
+    /// nil means it took too long.
+    private static func recognize(_ image: CGImage, anyLanguage: Bool, timeout: TimeInterval) async -> [OCRLine]? {
+        await withCheckedContinuation { continuation in
             let once = ResumeOnce()
-            // .background uses the efficiency cores: no heat, no fans.
-            DispatchQueue.global(qos: .background).async {
+            // .utility stays economical, while .background can stall for a minute on a busy Mac.
+            DispatchQueue.global(qos: .utility).async {
                 let started = Date()
                 // Temporary recognition objects are released right after the screenshot.
-                let lines = autoreleasepool { perform(on: image) }
-                DebugLog.write("ocr took \(String(format: "%.1f", Date().timeIntervalSince(started)))s")
+                let lines = autoreleasepool { perform(on: image, anyLanguage: anyLanguage) }
+                DebugLog.write("ocr took \(String(format: "%.1f", Date().timeIntervalSince(started)))s, any language: \(anyLanguage)")
                 once { continuation.resume(returning: lines) }
             }
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeout) {
                 once {
                     Log.ocr.warning("OCR timeout")
-                    continuation.resume(returning: [])
+                    DebugLog.write("ocr timeout, any language: \(anyLanguage)")
+                    continuation.resume(returning: nil)
                 }
             }
         }
     }
 
-    private static func perform(on image: CGImage) -> [OCRLine] {
+    private static func perform(on image: CGImage, anyLanguage: Bool = false) -> [OCRLine] {
         let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.recognitionLanguages = ["ru-RU", "en-US"]
+        RecognitionLanguages.configure(request, anyLanguage: anyLanguage)
         request.usesLanguageCorrection = true
         // Small text doesn't affect the name, so skip it for speed.
         request.minimumTextHeight = 0.008
@@ -97,8 +120,7 @@ extension OCRService {
         return await Task.detached(priority: .userInitiated) { () -> ScreenText in
             autoreleasepool { () -> ScreenText in
                 let textRequest = VNRecognizeTextRequest()
-                textRequest.recognitionLevel = .accurate
-                textRequest.recognitionLanguages = ["ru-RU", "en-US"]
+                RecognitionLanguages.configure(textRequest)
                 textRequest.usesLanguageCorrection = true
                 let barcodeRequest = VNDetectBarcodesRequest()
                 let handler = VNImageRequestHandler(cgImage: input.value, options: [:])

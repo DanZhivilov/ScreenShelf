@@ -16,7 +16,7 @@ final class ColorPanelBridge: NSObject {
         self.onChange = onChange
         panel.setTarget(self)
         panel.setAction(#selector(colorChanged(_:)))
-        NSApp.activate()
+        NSApp.comeForward()
         panel.makeKeyAndOrderFront(nil)
     }
 

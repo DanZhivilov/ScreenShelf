@@ -41,7 +41,7 @@ The [installer](install.sh) downloads the latest release, verifies its signature
 
 </details>
 
-On first launch, allow access to your screenshots folder when macOS asks. Then press <kbd>⌘</kbd><kbd>⇧</kbd><kbd>4</kbd> and try it.
+On first launch, keep your current screenshots folder or pick another one, and allow access if macOS asks. Then press <kbd>⌘</kbd><kbd>⇧</kbd><kbd>4</kbd> and try it.
 
 ## Features
 
@@ -89,7 +89,10 @@ Found a vulnerability? See [SECURITY.md](SECURITY.md).
 The app is signed, but not notarized by Apple yet. The Terminal installer checks the signature for you.
 
 **Where are my screenshots?**
-In the same folder where macOS saves them. To change it, press <kbd>⌘</kbd><kbd>⇧</kbd><kbd>5</kbd> → Options → Save to, then reopen ScreenShelf.
+In the same folder where macOS saves them. To change it, open ScreenShelf Settings → General → Choose Folder, or press <kbd>⌘</kbd><kbd>⇧</kbd><kbd>5</kbd> → Options → Save to. ScreenShelf follows the change right away.
+
+**Does it work if my Mac isn't in English?**
+Yes. Screenshots are recognized in any macOS language, and text is read in more than 20 languages. The app itself is in English and Russian.
 
 **Can I get the original name back?**
 Yes. Right-click the screenshot → Restore Original Name.

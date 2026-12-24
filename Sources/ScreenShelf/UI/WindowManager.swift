@@ -25,8 +25,7 @@ final class WindowManager {
                              onClose: (() -> Void)? = nil,
                              @ViewBuilder content: () -> Content) {
         if let window = windows[id] {
-            NSApp.activate()
-            window.makeKeyAndOrderFront(nil)
+            bringToFront(window)
             return
         }
         let hosting = NSHostingController(rootView: content())
@@ -53,8 +52,7 @@ final class WindowManager {
     func showTabs(id: String, title: Phrase, tabs: [(title: Phrase, item: NSTabViewItem)],
                   onClose: (() -> Void)? = nil) {
         if let window = windows[id] {
-            NSApp.activate()
-            window.makeKeyAndOrderFront(nil)
+            bringToFront(window)
             return
         }
         let controller = NSTabViewController()
@@ -120,8 +118,30 @@ final class WindowManager {
             }
         }
 
-        NSApp.activate()
+        // Open on the current desktop, not where the window was last time.
+        window.collectionBehavior.insert(.moveToActiveSpace)
+        // Resizable windows can go full screen themselves, the rest may appear over a full-screen app.
+        if !window.styleMask.contains(.resizable) {
+            window.collectionBehavior.insert(.fullScreenAuxiliary)
+        }
+        bringToFront(window)
+    }
+
+    /// The user asked for this window, so it must appear above everything. An app without a Dock icon
+    /// may not get focus right after a menu click, so the window floats until the user has worked
+    /// with it and switched away. After that it is a regular window and doesn't get in the way.
+    private func bringToFront(_ window: NSWindow) {
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.level = .floating
+        NSApp.comeForward()
         window.makeKeyAndOrderFront(nil)
+        window.orderFrontRegardless()
+        // The menu gives focus back to the previous app when it closes, so ask once more after that.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak window] in
+            guard let window, window.isVisible, !window.isKeyWindow, NSApp.modalWindow == nil else { return }
+            NSApp.comeForward()
+            window.makeKeyAndOrderFront(nil)
+        }
     }
 
     /// Close at once, without questions.
@@ -151,6 +171,19 @@ final class WindowManager {
     /// Keys are matched by position (Q/W), so they work on a Russian layout too.
     func installCloseShortcuts() {
         guard keyMonitor == nil else { return }
+        NotificationCenter.default.addObserver(
+            forName: NSWindow.didResignKeyNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            let id = (note.object as? NSWindow).map(ObjectIdentifier.init)
+            // A closing menu takes focus for a moment too, so check where it ended up.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                MainActor.assumeIsolated {
+                    guard let window = self?.windows.values.first(where: { ObjectIdentifier($0) == id }),
+                          !window.isKeyWindow else { return }
+                    window.level = .normal
+                }
+            }
+        }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
             let isQuit = event.keyCode == 12   // Q
@@ -195,4 +228,12 @@ private final class CloseGuard: NSObject, NSWindowDelegate {
 /// Holds the observer token so it can be removed from the handler itself.
 private final class ObserverToken {
     var token: NSObjectProtocol?
+}
+
+extension NSApplication {
+    /// Takes focus even when another app is active. Call only when the user asked for a window.
+    func comeForward() {
+        activate()
+        NSRunningApplication.current.activate(options: [.activateAllWindows])
+    }
 }

@@ -164,9 +164,26 @@ struct SettingsView: View {
                             .lineLimit(1)
                             .truncationMode(.middle)
                             .foregroundStyle(.secondary)
+                            .help(state.watchedFolder.path)
+                    }
+                    if let problem = state.folderProblem {
+                        HStack {
+                            Label(problem.title.text, systemImage: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.orange)
+                            Spacer()
+                            Button(tr("Исправить…", "Fix…")) { state.showFolderHelp() }
+                        }
+                    }
+                    HStack {
+                        Button(tr("Выбрать папку…", "Choose Folder…")) { state.chooseFolder() }
+                        if state.watchedFolder.standardizedFileURL != ScreencaptureSettings.suggestedFolder.standardizedFileURL {
+                            Button(tr("Папка в «Изображениях»", "Use Pictures/Screenshots")) {
+                                state.useFolder(ScreencaptureSettings.suggestedFolder)
+                            }
+                        }
                     }
                 } footer: {
-                    Text(tr("Меняется в самом macOS: ⌘⇧5 → Параметры → Сохранить в.", "Change it in macOS: ⌘⇧5 → Options → Save to."))
+                    Text(tr("Это настройка самой macOS: сюда сохраняются все новые скрины и записи. Старые останутся на месте.", "This is the macOS setting: all new screenshots and recordings are saved here. Existing ones stay where they are."))
                 }
             case .updates:
                 Section {

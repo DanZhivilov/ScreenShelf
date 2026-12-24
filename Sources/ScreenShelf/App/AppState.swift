@@ -124,7 +124,11 @@ final class AppState {
     }
 
     /// The folder where macOS saves screenshots (changed in ⌘⇧5 → Options).
-    var watchedFolder: URL = ScreencaptureSettings.currentFolder()
+    var watchedFolder: URL = ScreencaptureSettings.current().screenshots
+    /// Why new screenshots can't reach the shelf (nil when all is well).
+    var folderProblem: FolderProblem?
+    /// The folder picked in the welcome window. nil keeps the one macOS already uses.
+    var welcomeFolder: URL?
     var history: [HistoryItem] = []
     /// There are screenshots the user hasn't seen yet (dot on the icon).
     var hasNewScreens = false
@@ -200,7 +204,6 @@ final class AppState {
     func isPending(_ item: HistoryItem) -> Bool {
         pending.contains { $0.id == item.id }
     }
-    var problem: Phrase?
     var hotKeyError: Phrase?
     var updating = false
     var updateError: String?
@@ -211,7 +214,11 @@ final class AppState {
 
     let shelf = ShelfController()
 
-    @ObservationIgnored private var watcher: InboxWatcher?
+    @ObservationIgnored private var watchers: [InboxWatcher] = []
+    @ObservationIgnored private var captureSettings: ScreencaptureSettings?
+    @ObservationIgnored private var captureObserver: ScreencaptureObserver?
+    @ObservationIgnored private var folderCheck: Task<Void, Never>?
+    @ObservationIgnored private var folderRefresh: Task<Void, Never>?
     @ObservationIgnored private var queue: ProcessingQueue?
     @ObservationIgnored private var hotKey: HotKey?
     @ObservationIgnored private var copyHotKey: HotKey?
@@ -252,11 +259,18 @@ final class AppState {
     func pruneMissing() {
         let fm = FileManager.default
         let before = history.count
-        history.removeAll { !fm.fileExists(atPath: $0.currentURL.path) }
+        history.removeAll { !fm.fileExists(atPath: $0.currentURL.path) && !Self.isOnDisconnectedDrive($0.currentURL) }
         if history.count != before {
             store.save(history)
             DebugLog.write("pruned \(before - history.count) missing items")
         }
+    }
+
+    /// The file isn't gone, its drive is just not connected right now.
+    nonisolated static func isOnDisconnectedDrive(_ url: URL) -> Bool {
+        let parts = url.standardizedFileURL.pathComponents
+        guard parts.count > 3, parts[1] == "Volumes" else { return false }
+        return !FileManager.default.fileExists(atPath: "/Volumes/\(parts[2])")
     }
 
     private static let welcomeKey = "didShowWelcome"
@@ -267,15 +281,16 @@ final class AppState {
         BackgroundCursor.enable()
         FrontAppTracker.shared.start()
         WindowManager.shared.installCloseShortcuts()
-        // Recognition models load on the first screenshot, not at every launch (saves memory).
+        // Once per build. Otherwise the model loads on the first screenshot, not at launch (saves memory).
+        OCRService.warmUpIfNeeded()
         registerHotKey()
         ShakeDetector.shared.onShake = { AppState.shared.shelf.show() }
         ShakeDetector.shared.setEnabled(shakeToShow)
         startUpdateChecks()
+        observeFolderChanges()
         if UserDefaults.standard.bool(forKey: Self.welcomeKey) {
             startWatching()
         } else {
-            OCRService.warmUp()
             showWelcome()
         }
     }
@@ -423,7 +438,7 @@ final class AppState {
 
     private func showUpdateAlert(_ title: String, _ text: String) {
         DispatchQueue.main.async {
-            NSApp.activate()
+            NSApp.comeForward()
             let alert = NSAlert()
             alert.messageText = title
             alert.informativeText = text
@@ -438,7 +453,7 @@ final class AppState {
         WindowManager.shared.show(
             id: "welcome",
             title: nil,
-            size: CGSize(width: 440, height: 640),
+            size: CGSize(width: 440, height: 690),
             onClose: { AppState.shared.finishWelcome() }
         ) {
             WelcomeView().environment(self)
@@ -451,14 +466,24 @@ final class AppState {
         guard !UserDefaults.standard.bool(forKey: Self.welcomeKey) else { return }
         UserDefaults.standard.set(true, forKey: Self.welcomeKey)
         WindowManager.shared.close(id: "welcome")
-        startWatching()
+        if let folder = welcomeFolder {
+            welcomeFolder = nil
+            useFolder(folder)
+        } else {
+            startWatching()
+        }
         shelf.show()
     }
 
-    /// Re-reads the macOS screenshot folder and starts watching it.
+    // MARK: Screenshot folder
+
+    /// Re-reads where macOS saves screenshots and starts watching. macOS may ask for access here,
+    /// so the check runs in the background and the interface doesn't freeze.
     func startWatching() {
-        watchedFolder = ScreencaptureSettings.currentFolder()
-        DebugLog.write("watch folder: \(watchedFolder.path)")
+        let settings = ScreencaptureSettings.current()
+        captureSettings = settings
+        watchedFolder = settings.screenshots
+        DebugLog.write("watch folders: \(settings.folders.map(\.path)), files: \(settings.savesFiles)")
 
         if queue == nil {
             queue = ProcessingQueue { [weak self] job in
@@ -466,23 +491,134 @@ final class AppState {
             }
         }
 
-        watcher?.stop()
-        let newWatcher = InboxWatcher(
-            url: watchedFolder,
+        folderCheck?.cancel()
+        folderCheck = Task {
+            let results = await Task.detached {
+                settings.folders.map { (url: $0, problem: FolderProblem.check($0)) }
+            }.value
+            guard !Task.isCancelled else { return }
+            watchers.forEach { $0.stop() }
+            watchers = results.filter { $0.problem == nil }.map { makeWatcher($0.url) }
+            let started = watchers.map { $0.start() }
+            let problem = results.compactMap(\.problem).first
+                ?? (started.contains(false) ? .denied(settings.screenshots) : nil)
+                ?? (settings.savesFiles ? nil : .notSavedAsFiles)
+            DebugLog.write("watchers started: \(started), problem: \(String(describing: problem))")
+            startArchiveChecks()
+            report(problem)
+        }
+    }
+
+    private func makeWatcher(_ folder: URL) -> InboxWatcher {
+        InboxWatcher(
+            url: folder,
+            isKnown: { [weak self] url in
+                let path = url.standardizedFileURL.path
+                return self?.history.contains { $0.currentURL.standardizedFileURL.path == path } ?? false
+            },
             onNewFiles: { [weak self] urls in self?.enqueue(urls) },
-            onMissing: { [weak self] in
-                self?.problem = Phrase("Папка скриншотов пропала", "The screenshots folder is missing")
-            }
+            onMissing: { [weak self] in self?.refreshFolder(force: true) }
         )
-        watcher = newWatcher
-        let started = newWatcher.start()
-        DebugLog.write("watcher started: \(started)")
-        startArchiveChecks()
-        if started {
-            problem = nil
-            Log.watcher.info("Watching \(self.watchedFolder.path, privacy: .public)")
-        } else {
-            problem = Phrase("Нет доступа к папке скриншотов", "No access to the screenshots folder")
+    }
+
+    /// Shows the help window once per problem and closes it when the problem is gone.
+    private func report(_ problem: FolderProblem?) {
+        let old = folderProblem
+        guard problem != old else { return }
+        folderProblem = problem
+        switch problem {
+        case nil:
+            WindowManager.shared.close(id: "folder")
+        case .notSavedAsFiles:
+            // It may be a deliberate choice, so mention it once and then only in the menu.
+            if !UserDefaults.standard.bool(forKey: "didExplainClipboard") {
+                UserDefaults.standard.set(true, forKey: "didExplainClipboard")
+                showFolderHelp()
+            }
+        default:
+            showFolderHelp()
+        }
+    }
+
+    /// Follows the folder without restarts: settings changed in ⌘⇧5, a drive was connected,
+    /// or the user came back from System Settings after allowing access.
+    private func observeFolderChanges() {
+        captureObserver = ScreencaptureObserver {
+            Task { @MainActor in AppState.shared.refreshFolder() }
+        }
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didMountNotification, NSWorkspace.didActivateApplicationNotification] {
+            center.addObserver(forName: name, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated {
+                    guard AppState.shared.folderProblem != nil else { return }
+                    AppState.shared.refreshFolder(force: true)
+                }
+            }
+        }
+    }
+
+    /// macOS changes several settings at once, so wait a moment and read them together.
+    private func refreshFolder(force: Bool = false) {
+        guard UserDefaults.standard.bool(forKey: Self.welcomeKey) else { return }
+        folderRefresh?.cancel()
+        folderRefresh = Task {
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            if force || ScreencaptureSettings.current() != captureSettings {
+                startWatching()
+            }
+        }
+    }
+
+    func showFolderHelp() {
+        WindowManager.shared.show(id: "folder", title: nil, size: CGSize(width: 420, height: 330)) {
+            FolderHelpView().environment(self)
+        }
+    }
+
+    /// Asks for a folder. Creating a new one right in the panel works too.
+    func pickFolder() -> URL? {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.directoryURL = watchedFolder
+        panel.message = tr("Куда macOS будет сохранять скрины и записи экрана?", "Where should macOS save screenshots and recordings?")
+        panel.prompt = tr("Выбрать", "Choose")
+        NSApp.comeForward()
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+
+    func chooseFolder() {
+        if let folder = pickFolder() { useFolder(folder) }
+    }
+
+    /// Switches macOS to this folder, creating it if needed. Existing screenshots stay where they are.
+    func useFolder(_ folder: URL) {
+        let fm = FileManager.default
+        do {
+            try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            guard fm.isWritableFile(atPath: folder.path) else { throw CocoaError(.fileWriteNoPermission) }
+        } catch {
+            showUpdateAlert(
+                tr("В эту папку нельзя сохранять скрины", "Screenshots can’t be saved to this folder"),
+                error.localizedDescription
+            )
+            startWatching()
+            return
+        }
+        ScreencaptureSettings.save(to: folder)
+        startWatching()
+    }
+
+    func saveScreenshotsAsFiles() {
+        ScreencaptureSettings.saveAsFiles()
+        startWatching()
+    }
+
+    func openFolderPrivacySettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders") {
+            NSWorkspace.shared.open(url)
         }
     }
 
@@ -871,13 +1007,13 @@ final class AppState {
     func archiveOldScreens() {
         guard archiveAfterDays > 0 else { return }
         let cutoff = Date().addingTimeInterval(-Double(archiveAfterDays) * 24 * 60 * 60)
-        let root = watchedFolder.standardizedFileURL.path
+        let roots = Set((captureSettings?.folders ?? [watchedFolder]).map(\.standardizedFileURL.path))
         let fm = FileManager.default
         var moved = 0
         for index in history.indices {
             let item = history[index]
             guard !item.isPinned, !item.failed, item.date < cutoff,
-                  item.currentURL.deletingLastPathComponent().standardizedFileURL.path == root,
+                  roots.contains(item.currentURL.deletingLastPathComponent().standardizedFileURL.path),
                   fm.fileExists(atPath: item.currentURL.path)
             else { continue }
             do {
@@ -1039,7 +1175,7 @@ final class AppState {
     private func showTranslation(_ result: ScreenTranslator.Result) {
         shelf.hold("dialog")
         defer { shelf.release("dialog") }
-        NSApp.activate()
+        NSApp.comeForward()
         let alert = NSAlert()
         alert.messageText = tr("Перевод: \(result.sourceName) → \(result.targetName)",
                                "Translation: \(result.sourceName) → \(result.targetName)")
@@ -1134,7 +1270,7 @@ final class AppState {
         guard let firstLink = links.first else { return }
         shelf.hold("dialog")
         defer { shelf.release("dialog") }
-        NSApp.activate()
+        NSApp.comeForward()
         let alert = NSAlert()
         alert.messageText = links.count == 1
             ? tr("Открыть ссылку?", "Open this link?")
@@ -1261,7 +1397,7 @@ final class AppState {
     /// Asks for release notes and publishes an update.
     func promptRelease() {
         guard !updating, projectURL != nil else { return }
-        NSApp.activate()
+        NSApp.comeForward()
         let alert = NSAlert()
         alert.messageText = "Выпустить обновление"
         alert.informativeText = "Коротко: что нового? Это будет видно на GitHub."

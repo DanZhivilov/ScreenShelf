@@ -6,9 +6,9 @@ struct MenuContent: View {
 
     var body: some View {
         // Status: whether the app is working and which folder it watches.
-        if let problem = state.problem {
-            Text("⚠︎ \(problem.text)")
-            Button(tr("Попробовать снова", "Try Again")) { state.startWatching() }
+        if let problem = state.folderProblem {
+            Text("⚠︎ \(problem.title.text)")
+            Button(tr("Исправить…", "Fix…")) { state.showFolderHelp() }
         } else {
             Text(tr("● Следит за «\(state.watchedFolder.lastPathComponent)»", "● Watching “\(state.watchedFolder.lastPathComponent)”"))
         }

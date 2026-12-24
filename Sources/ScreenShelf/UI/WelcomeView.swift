@@ -32,6 +32,8 @@ struct WelcomeView: View {
                 row("folder",
                     tr("macOS спросит доступ к папке", "macOS will ask for folder access"),
                     tr("Это папка, куда сохраняются скрины. Нажми «Разрешить».", "It’s the folder where your screenshots are saved. Click Allow."))
+                Divider()
+                folderRow
             }
             .padding(16)
             .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -55,6 +57,32 @@ struct WelcomeView: View {
         }
         .padding(28)
         .frame(width: 440)
+    }
+
+    /// The current folder stays unless the user picks another one. Nothing changes until Get Started.
+    private var folderRow: some View {
+        HStack {
+            Text(tr("Сохранять скрины в", "Save screenshots to"))
+                .font(.system(size: 13, weight: .semibold))
+            Spacer()
+            Menu {
+                Button(tr("Оставить «\(state.watchedFolder.lastPathComponent)»", "Keep “\(state.watchedFolder.lastPathComponent)”")) {
+                    state.welcomeFolder = nil
+                }
+                Button(tr("Папка «Screenshots» в «Изображениях»", "“Screenshots” in Pictures")) {
+                    state.welcomeFolder = ScreencaptureSettings.suggestedFolder
+                }
+                Button(tr("Выбрать папку…", "Choose Folder…")) {
+                    if let folder = state.pickFolder() { state.welcomeFolder = folder }
+                }
+            } label: {
+                Text((state.welcomeFolder ?? state.watchedFolder).lastPathComponent)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            .frame(maxWidth: 190, alignment: .trailing)
+            .help((state.welcomeFolder ?? state.watchedFolder).path)
+        }
     }
 
     private func row(_ symbol: String, _ title: String, _ text: String) -> some View {

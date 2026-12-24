@@ -23,5 +23,10 @@ enum StopWords {
         "like", "time", "just", "him", "know", "take", "into", "your", "some", "could", "them", "than",
         "then", "look", "only", "come", "over", "also", "back", "after", "first", "well", "even",
         "want", "because", "these", "give", "most", "been", "were", "here", "more", "very", "such",
+        // German, French, Spanish, Portuguese, Italian
+        "der", "die", "das", "und", "ist", "ein", "eine", "mit", "für", "auf", "von", "den", "dem", "nicht",
+        "les", "des", "une", "est", "pour", "dans", "avec", "sur", "pas", "que", "qui", "vous", "aux",
+        "los", "las", "una", "por", "para", "con", "del", "como", "más", "não", "uma", "dos", "das", "com",
+        "gli", "che", "per", "non", "sono", "della", "nel",
     ]
 }

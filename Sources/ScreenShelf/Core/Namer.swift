@@ -1,4 +1,5 @@
 import Foundation
+import NaturalLanguage
 
 struct NameInput {
     var appShort: String?
@@ -46,7 +47,7 @@ enum Namer {
         var seen = Set<String>()
         for line in ordered {
             let clean = Patterns.scrubbed(line.text)
-            for raw in clean.components(separatedBy: CharacterSet.alphanumerics.inverted) {
+            for raw in words(in: clean) {
                 let word = raw.lowercased()
                 guard isKeyword(word), !seen.contains(word) else { continue }
                 seen.insert(word)
@@ -57,10 +58,34 @@ enum Namer {
         return result
     }
 
+    /// Splits by anything that isn't a letter or digit. Chinese, Japanese and Thai
+    /// don't put spaces between words, so the system finds the words there.
+    static func words(in text: String) -> [String] {
+        text.components(separatedBy: CharacterSet.alphanumerics.inverted).flatMap { chunk -> [String] in
+            guard chunk.unicodeScalars.contains(where: isUnspaced) else { return [chunk] }
+            let tokenizer = NLTokenizer(unit: .word)
+            tokenizer.string = chunk
+            return tokenizer.tokens(for: chunk.startIndex..<chunk.endIndex).map { String(chunk[$0]) }
+        }
+    }
+
+    /// Thai, Lao, Khmer, Burmese, kana and Chinese characters.
+    private static func isUnspaced(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.value {
+        case 0x0E00...0x0EFF, 0x1000...0x109F, 0x1780...0x17FF, 0x3040...0x30FF, 0x3400...0x4DBF, 0x4E00...0x9FFF: true
+        default: false
+        }
+    }
+
+    /// Scripts where two characters already make a word, including Korean.
+    private static func isCompact(_ word: String) -> Bool {
+        word.unicodeScalars.contains { isUnspaced($0) || (0xAC00...0xD7AF).contains($0.value) }
+    }
+
     static func isKeyword(_ word: String) -> Bool {
         guard !word.isEmpty else { return false }
         if word.allSatisfy({ $0.isLetter }) {
-            return (3...25).contains(word.count) && !StopWords.all.contains(word)
+            return ((isCompact(word) ? 2 : 3)...25).contains(word.count) && !StopWords.all.contains(word)
         }
         if word.allSatisfy({ $0.isNumber }) {
             return (3...4).contains(word.count)
