@@ -4,7 +4,7 @@ import ImageIO
 import Vision
 
 /// "Hide Private Info": finds card and phone numbers, emails, amounts and tokens
-/// and blurs them. All on the Mac, no network. The result is regular editor edits:
+/// and covers them. All on the Mac, no network. The result is regular editor edits:
 /// the original stays in a backup, and blurs can be moved or removed later.
 enum Redactor {
     enum Failure: Error { case read, render }
@@ -37,7 +37,7 @@ enum Redactor {
         let density = max(1, CGFloat(dpi) / 72)
         let unit = max(density, min(size.width, size.height) / 900)
         for rect in fresh {
-            document.annotations.append(Annotation(shape: .blur(rect, .blur, 1), ink: .black, width: unit * 4))
+            document.annotations.append(Annotation(shape: .blur(rect, .cover, 1), ink: .black, width: unit * 4))
         }
 
         guard let image = EditorRenderer.render(base: base, document: document, unit: unit)

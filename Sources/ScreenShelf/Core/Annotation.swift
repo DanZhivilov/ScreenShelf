@@ -66,6 +66,8 @@ enum EditorTool: String, CaseIterable, Identifiable {
 /// How to hide an area.
 enum BlurKind: String, CaseIterable, Identifiable, Codable {
     case blur, pixelate
+    /// An opaque mosaic. Nothing of the hidden text gets into it, see EditorRenderer.cover.
+    case cover
 
     var id: String { rawValue }
 
@@ -73,6 +75,7 @@ enum BlurKind: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .blur: return tr("Размытие", "Blur")
         case .pixelate: return tr("Пиксели", "Pixels")
+        case .cover: return tr("Плашка", "Cover")
         }
     }
 }

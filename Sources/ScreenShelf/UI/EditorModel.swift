@@ -224,7 +224,7 @@ final class EditorModel {
             }
             pushUndo()
             for rect in fresh {
-                annotations.append(Annotation(shape: .blur(rect, .blur, 1), ink: .black, width: unit * 4))
+                annotations.append(Annotation(shape: .blur(rect, .cover, 1), ink: .black, width: unit * 4))
             }
             refreshPatches()
             let places = Phrase.count(fresh.count, ru: ("место", "места", "мест"), en: ("place", "places"))

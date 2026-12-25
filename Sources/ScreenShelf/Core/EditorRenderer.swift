@@ -94,7 +94,52 @@ enum EditorRenderer {
             filter.scale = Float(minimum + (maximum - minimum) * amount)
             filter.center = CGPoint(x: region.minX, y: region.minY)
             return (filter.outputImage ?? source).cropped(to: region)
+        case .cover:
+            return cover(input, region: region, unit: unit)
         }
+    }
+
+    /// An opaque mosaic for private data. Its color comes from the edge of the area, where there is no text,
+    /// and its pattern is always the same, so there is nothing to recover the text from.
+    /// It is darker than a light background and lighter than a dark one, so the hidden place is easy to see.
+    private static func cover(_ input: CIImage, region: CGRect, unit: CGFloat) -> CIImage {
+        let tone = coverTone(on: edgeColor(input, region: region))
+        let cell = max(unit * 4, (min(region.width, region.height) / 3).rounded(.up))
+        let columns = Int((region.width / cell).rounded(.up)), rows = Int((region.height / cell).rounded(.up))
+        var pixels = [UInt8](repeating: 255, count: columns * rows * 4)
+        for row in 0..<rows {
+            for column in 0..<columns {
+                let shade = Double((column * 7 + row * 5 + column * row * 3) % 8) / 7 - 0.5
+                for channel in 0..<3 {
+                    pixels[(row * columns + column) * 4 + channel] = UInt8(min(max(tone[channel] + shade * 30, 0), 255))
+                }
+            }
+        }
+        let mosaic = CIImage(bitmapData: Data(pixels), bytesPerRow: columns * 4, size: CGSize(width: columns, height: rows),
+                             format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+        return mosaic.samplingNearest()
+            .transformed(by: CGAffineTransform(scaleX: cell, y: cell))
+            .transformed(by: CGAffineTransform(translationX: region.minX, y: region.minY))
+            .cropped(to: region)
+    }
+
+    /// sRGB, 0...255.
+    static func coverTone(on background: [Double]) -> [Double] {
+        let light = 0.299 * background[0] + 0.587 * background[1] + 0.114 * background[2]
+        return background.map { light > 110 ? $0 * 0.6 : $0 + (255 - $0) * 0.42 }
+    }
+
+    /// The most common color along the top and bottom edges of the area.
+    private static func edgeColor(_ input: CIImage, region: CGRect) -> [Double] {
+        let width = Int(region.width)
+        var samples: [[UInt8]] = [[], [], []]
+        for y in [region.minY, region.maxY - 1] {
+            var row = [UInt8](repeating: 0, count: width * 4)
+            ciContext.render(input, toBitmap: &row, rowBytes: width * 4, bounds: CGRect(x: region.minX, y: y, width: CGFloat(width), height: 1),
+                             format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+            for channel in 0..<3 { samples[channel] += stride(from: channel, to: row.count, by: 4).map { row[$0] } }
+        }
+        return samples.map { Double($0.sorted()[$0.count / 2]) }
     }
 
     /// Preview patch: only the selected area is computed, not the whole image.

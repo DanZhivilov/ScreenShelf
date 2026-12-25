@@ -422,6 +422,9 @@ struct EditorView: View {
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }
+            // A cover hides everything, so it has no strength.
+            .disabled(model.blurKind == .cover)
+            .opacity(model.blurKind == .cover ? 0.35 : 1)
             .help(tr("Сила: на максимуме — гладкое пятно", "Strength: at maximum, a smooth blur"))
         }
     }
