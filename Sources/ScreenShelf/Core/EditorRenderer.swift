@@ -193,8 +193,7 @@ enum EditorRenderer {
 /// Originals from before the first edit plus the edit "project", to restore or continue later.
 enum EditBackup {
     private static var directory: URL {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return base.appendingPathComponent("ScreenShelf/Originals", isDirectory: true)
+        AppFolder.url.appendingPathComponent("Originals", isDirectory: true)
     }
 
     private static func url(for id: UUID) -> URL {

@@ -34,18 +34,14 @@ enum Namer {
     }
 
     /// Large lines (headings) first, without stop words and private data, 2–4 words.
+    /// Two words of a clear heading, or three of plain text, are a complete name:
+    /// words from the next line would only be a stray tail.
     static func keywords(from lines: [OCRLine], limit: Int = 4) -> [String] {
-        let ordered = lines.enumerated()
-            .sorted { a, b in
-                a.element.height != b.element.height
-                    ? a.element.height > b.element.height
-                    : a.offset < b.offset
-            }
-            .map(\.element)
+        let ordered = byImportance(lines)
 
         var result: [String] = []
         var seen = Set<String>()
-        for line in ordered {
+        for (index, line) in ordered.enumerated() {
             let clean = Patterns.scrubbed(line.text)
             for raw in words(in: clean) {
                 let word = raw.lowercased()
@@ -54,8 +50,29 @@ enum Namer {
                 result.append(word)
                 if result.count == limit { return result }
             }
+            let next = ordered.indices.contains(index + 1) ? ordered[index + 1].height : 0
+            let isHeading = next < line.height * 0.8
+            if result.count >= (isHeading ? 2 : 3) { return result }
         }
         return result
+    }
+
+    /// Large lines first. Lines of about the same size stay in reading order:
+    /// recognition measures two lines of one heading slightly differently.
+    private static func byImportance(_ lines: [OCRLine]) -> [OCRLine] {
+        let sorted = lines.enumerated().sorted {
+            ($1.element.height, $0.offset) < ($0.element.height, $1.offset)
+        }
+        var result: [OCRLine] = []
+        var group: [(offset: Int, element: OCRLine)] = []
+        for line in sorted {
+            if let largest = group.first, line.element.height < largest.element.height * 0.85 {
+                result += group.sorted { $0.offset < $1.offset }.map(\.element)
+                group = []
+            }
+            group.append((line.offset, line.element))
+        }
+        return result + group.sorted { $0.offset < $1.offset }.map(\.element)
     }
 
     /// Splits by anything that isn't a letter or digit. Chinese, Japanese and Thai
@@ -112,9 +129,11 @@ enum Namer {
 
     /// Manual rename: keep what the user typed, remove only unsafe characters.
     static func cleanManual(_ text: String) -> String {
-        text.replacingOccurrences(of: "/", with: "-")
+        let name = text.replacingOccurrences(of: "/", with: "-")
             .replacingOccurrences(of: ":", with: "-")
             .trimmingCharacters(in: .whitespacesAndNewlines)
+        // A name that starts with a dot would hide the file in Finder.
+        return String(name.drop { $0 == "." })
     }
 
     /// Joins the parts and trims to maxLength at a word boundary.
@@ -141,6 +160,10 @@ enum Namer {
 
     static func timestamp(_ date: Date) -> String {
         stampFormatter.string(from: date)
+    }
+
+    static func date(fromStamp stamp: String) -> Date? {
+        stampFormatter.date(from: stamp)
     }
 
     /// 1м20с / 1m20s

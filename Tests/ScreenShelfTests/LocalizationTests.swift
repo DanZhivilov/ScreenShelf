@@ -80,9 +80,11 @@ import Testing
     @Test(arguments: AppLanguage.allCases)
     func titleReadsOwnNames(language: AppLanguage) {
         let recording = name(app: nil, video: true, duration: 80, language)
-        #expect(HistoryItem.title(fromBase: recording) == (language == .russian ? "Запись" : "Recording"))
-        #expect(HistoryItem.title(fromBase: recording + "-2") == (language == .russian ? "Запись" : "Recording"))
-        #expect(HistoryItem.title(fromBase: name(app: nil, language)) == (language == .russian ? "Скрин" : "Screenshot"))
+        let title = HistoryItem.title(fromBase: recording, app: nil, language: language)
+        #expect(title.hasPrefix(language == .russian ? "Запись, " : "Recording, "))
+        #expect(HistoryItem.title(fromBase: recording + "-2", app: nil, language: language) == title + " (2)")
+        #expect(HistoryItem.title(fromBase: name(app: nil, language), app: nil, language: language)
+            .hasPrefix(language == .russian ? "Скрин, " : "Screenshot, "))
     }
 
     /// Our English names start with "screenshot", like the macOS ones, and must not be taken for new screenshots.
@@ -149,7 +151,7 @@ import Testing
         decoder.dateDecodingStrategy = .iso8601
         let items = try decoder.decode([HistoryItem].self, from: Data(json.utf8))
         #expect(items.map(\.category) == [.video, .chats])
-        #expect(items[0].title == "Запись")
+        #expect(items[0].title.hasPrefix("Запись, "))
         #expect(items[1].errorText == HistoryItem.unfinished.ru)
     }
 

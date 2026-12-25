@@ -1,4 +1,5 @@
 import Carbon
+import SwiftUI
 
 enum HotKeyPreset: String, CaseIterable, Identifiable {
     case optionShiftS
@@ -29,6 +30,18 @@ enum HotKeyPreset: String, CaseIterable, Identifiable {
         case .optionShiftS, .optionShiftSpace: return UInt32(optionKey | shiftKey)
         case .controlOptionS: return UInt32(controlKey | optionKey)
         case .controlShiftS: return UInt32(controlKey | shiftKey)
+        }
+    }
+}
+
+extension HotKeyPreset {
+    /// The same keys for the menu, which draws them the way macOS does.
+    var menuShortcut: KeyboardShortcut {
+        switch self {
+        case .optionShiftS: KeyboardShortcut("s", modifiers: [.option, .shift])
+        case .controlOptionS: KeyboardShortcut("s", modifiers: [.control, .option])
+        case .controlShiftS: KeyboardShortcut("s", modifiers: [.control, .shift])
+        case .optionShiftSpace: KeyboardShortcut(.space, modifiers: [.option, .shift])
         }
     }
 }

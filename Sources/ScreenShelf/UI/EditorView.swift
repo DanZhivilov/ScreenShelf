@@ -3,6 +3,8 @@ import SwiftUI
 
 /// Editor window: the screenshot in the center, a glass toolbar at the bottom.
 struct EditorView: View {
+    static let minSize = CGSize(width: 1120, height: 600)
+
     let model: EditorModel
     @Environment(AppState.self) private var state
     @FocusState private var textFocused: Bool
@@ -16,11 +18,20 @@ struct EditorView: View {
                 Text(error.text)
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.red)
-                    .padding(.bottom, 6)
+                    .padding(.bottom, 8)
+            } else if let note = model.note {
+                Label(note.text, systemImage: "checkmark.shield")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.bottom, 8)
             }
+            // Settings of the tool are above the tools, so nothing jumps when the tool changes.
+            GlassEffectContainer(spacing: 10) { options }
+                .frame(height: 40)
+                .padding(.bottom, 10)
             toolbar
         }
-        .frame(minWidth: 1120, minHeight: 560)
+        .frame(minWidth: Self.minSize.width, minHeight: Self.minSize.height)
         .background(Color(nsColor: .underPageBackgroundColor))
         .onChange(of: model.isTyping) { _, typing in
             if typing {
@@ -242,6 +253,8 @@ struct EditorView: View {
         model.isTyping ? nil : KeyboardShortcut(KeyEquivalent(key), modifiers: [])
     }
 
+    private static let barHeight: CGFloat = 48
+
     private var toolbar: some View {
         GlassEffectContainer(spacing: 10) {
             HStack(spacing: 10) {
@@ -249,6 +262,7 @@ struct EditorView: View {
                     ForEach(EditorTool.allCases) { tool in
                         EditorIconButton(
                             symbol: tool.symbol,
+                            caption: tool.caption,
                             selected: model.tool == tool,
                             help: "\(tool.title) — \(String(tool.key).uppercased())",
                             highlight: glass
@@ -257,23 +271,30 @@ struct EditorView: View {
                         }
                         .keyboardShortcut(shortcut(tool.key))
                     }
-                    EditorIconButton(
-                        symbol: "wand.and.stars",
-                        selected: false,
-                        help: tr("Найти и скрыть личное: карты, телефоны, почты, суммы, токены", "Find and hide private info: cards, phones, emails, amounts, tokens")
-                    ) {
-                        model.addPrivateBlurs()
-                    }
-                    .disabled(model.findingPrivate)
                 }
-                .glassGroup("tools", in: glass)
+                .glassGroup("tools", in: glass, height: Self.barHeight)
 
-                options
+                Button {
+                    model.addPrivateBlurs()
+                } label: {
+                    Label {
+                        Text(tr("Скрыть личное", "Hide Private Info"))
+                    } icon: {
+                        ZStack {
+                            Image(systemName: "eye.slash").opacity(model.findingPrivate ? 0 : 1)
+                            if model.findingPrivate { ProgressView().controlSize(.small) }
+                        }
+                    }
+                }
+                .buttonStyle(.glass)
+                .fixedSize()
+                .disabled(model.findingPrivate)
+                .help(tr("Найти и скрыть карты, телефоны, почты, суммы и токены", "Find and hide cards, phones, emails, amounts and tokens"))
 
                 Spacer(minLength: 0)
 
                 if model.tool != .crop {
-                    backgroundPicker.glassGroup("background", in: glass)
+                    backgroundPicker.glassGroup("background", in: glass, height: Self.barHeight)
                 }
 
                 HStack(spacing: 2) {
@@ -289,7 +310,7 @@ struct EditorView: View {
                     .keyboardShortcut(model.isTyping ? nil : KeyboardShortcut("z", modifiers: [.command, .shift]))
                     .disabled(!model.canRedo)
                 }
-                .glassGroup("history", in: glass)
+                .glassGroup("history", in: glass, height: Self.barHeight)
 
                 Button(tr("Отмена", "Cancel")) {
                     if model.tool == .crop {
@@ -444,6 +465,8 @@ struct EditorView: View {
 
 private struct EditorIconButton: View {
     let symbol: String
+    /// A word under the icon, for the main tools.
+    var caption: String?
     let selected: Bool
     let help: String
     /// Shared namespace: the highlight slides between buttons of a group.
@@ -453,14 +476,21 @@ private struct EditorIconButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 13, weight: .medium))
+            VStack(spacing: 2) {
+                Image(systemName: symbol)
+                    .font(.system(size: caption == nil ? 13 : 14, weight: .medium))
+                    .frame(height: caption == nil ? nil : 16)
+                if let caption {
+                    Text(caption).font(.system(size: 10, weight: .medium)).fixedSize()
+                }
+            }
                 .foregroundStyle(selected ? Color.accentColor : Color.primary)
-                .frame(width: 32, height: 28)
+                .padding(.horizontal, caption == nil ? 0 : 8)
+                .frame(minWidth: caption == nil ? 32 : 46, minHeight: caption == nil ? 28 : 38)
                 .background {
                     if selected {
                         if let highlight {
-                            Capsule()
+                            RoundedRectangle(cornerRadius: 19, style: .continuous)
                                 .fill(Color.accentColor.opacity(0.18))
                                 .matchedGeometryEffect(id: "tool-highlight", in: highlight)
                         } else {

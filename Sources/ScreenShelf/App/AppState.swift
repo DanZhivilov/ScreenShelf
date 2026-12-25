@@ -257,13 +257,37 @@ final class AppState {
 
     /// Removes history items whose files no longer exist on disk.
     func pruneMissing() {
+        let gone = Self.missingItems(in: history)
+        guard !gone.isEmpty else { return }
+        history.removeAll { gone.contains($0.id) }
+        store.save(history)
+        DebugLog.write("pruned \(gone.count) missing items")
+    }
+
+    /// Deleted files. If the whole folder is out of reach (renamed, moved, no access), its items stay:
+    /// the screenshots are most likely fine and come back together with the folder.
+    nonisolated static func missingItems(in items: [HistoryItem]) -> Set<UUID> {
         let fm = FileManager.default
-        let before = history.count
-        history.removeAll { !fm.fileExists(atPath: $0.currentURL.path) && !Self.isOnDisconnectedDrive($0.currentURL) }
-        if history.count != before {
-            store.save(history)
-            DebugLog.write("pruned \(before - history.count) missing items")
+        var folders: [String: Bool] = [:]
+        var gone = Set<UUID>()
+        for item in items where !fm.fileExists(atPath: item.currentURL.path) {
+            let folder = item.currentURL.deletingLastPathComponent().path
+            let reachable = folders[folder] ?? canList(folder)
+            folders[folder] = reachable
+            if reachable, !isOnDisconnectedDrive(item.currentURL) { gone.insert(item.id) }
         }
+        return gone
+    }
+
+    /// Without access a file can look deleted, so ask whether the folder can really be read.
+    nonisolated private static func canList(_ path: String) -> Bool {
+        guard let folder = opendir(path) else { return false }
+        closedir(folder)
+        return true
+    }
+
+    func saveBeforeQuit() {
+        store.flush()
     }
 
     /// The file isn't gone, its drive is just not connected right now.
@@ -453,26 +477,52 @@ final class AppState {
         WindowManager.shared.show(
             id: "welcome",
             title: nil,
-            size: CGSize(width: 440, height: 690),
-            onClose: { AppState.shared.finishWelcome() }
+            size: WelcomeView.size,
+            onClose: { AppState.shared.welcomeClosed() }
         ) {
             WelcomeView().environment(self)
         }
     }
 
-    /// After the welcome window, start watching the folder (macOS asks for access here)
-    /// and show the shelf so the user sees it right away.
-    func finishWelcome() {
+    enum WelcomeStep: Int, CaseIterable {
+        case hello, setup, firstShot
+    }
+
+    var welcomeStep: WelcomeStep = .hello
+    /// The first screenshot taken while the welcome window is open.
+    var welcomeShot: HistoryItem?
+
+    /// The main button of the welcome window.
+    func continueWelcome() {
+        switch welcomeStep {
+        case .hello:
+            welcomeStep = .setup
+        case .setup:
+            finishSetup()
+            welcomeStep = .firstShot
+        case .firstShot:
+            WindowManager.shared.close(id: "welcome")
+        }
+    }
+
+    /// Closing the window early is fine too: ScreenShelf starts with the folder macOS already uses.
+    func welcomeClosed() {
+        finishSetup()
+        welcomeStep = .hello
+        welcomeShot = nil
+        shelf.show()
+    }
+
+    /// Starts watching the folder. macOS asks for access here, right after the user has read why.
+    private func finishSetup() {
         guard !UserDefaults.standard.bool(forKey: Self.welcomeKey) else { return }
         UserDefaults.standard.set(true, forKey: Self.welcomeKey)
-        WindowManager.shared.close(id: "welcome")
         if let folder = welcomeFolder {
             welcomeFolder = nil
             useFolder(folder)
         } else {
             startWatching()
         }
-        shelf.show()
     }
 
     // MARK: Screenshot folder
@@ -653,13 +703,16 @@ final class AppState {
     private func handle(_ job: Job) async {
         let result = await Processor.process(job)
         pending.removeAll { $0.id == job.placeholderID }
-        guard let item = result else {
+        guard var item = result else {
             shelf.relayoutSoon()
             DebugLog.write("processor returned nil (file gone)")
             return
         }
         DebugLog.write("done: \(item.displayName), failed: \(item.failed) \(item.errorText ?? "")")
         hasNewScreens = true
+        // The same card on the shelf gets its name in place instead of being swapped for another one.
+        item.id = job.placeholderID
+        if welcomeStep == .firstShot, !item.failed { welcomeShot = item }
         history.insert(item, at: 0)
         history = HistoryStore.trimmed(history)
         store.save(history)
@@ -682,15 +735,23 @@ final class AppState {
     var visibleShelfItems: [HistoryItem] {
         let query = shelf.query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard shelf.searching, !query.isEmpty else { return shelfItems }
-        let pinnedFirst = history.filter(\.isPinned) + history.filter { !$0.isPinned }
-        return pinnedFirst.filter { matches($0, query: query) }
+        let found = history.filter { matches($0, query: query) }
+        return Array((found.filter(\.isPinned) + found.filter { !$0.isPinned }).prefix(Self.searchLimit))
     }
 
+    /// The shelf shows the best matches, History shows all of them.
+    static let searchLimit = 50
+
     /// Search by file name, app and recognized text (ignores case and the Russian ё/е difference).
+    /// Every word must be there, in any order: "safari checkout".
     func matches(_ item: HistoryItem, query: String) -> Bool {
-        item.displayName.localizedStandardContains(query)
-            || (item.app?.localizedStandardContains(query) ?? false)
-            || (item.searchText?.localizedStandardContains(query) ?? false)
+        let app = item.app.map(AppNames.title) ?? ""
+        return query.split(whereSeparator: \.isWhitespace).allSatisfy { word in
+            item.displayName.localizedStandardContains(word)
+                || app.localizedStandardContains(word)
+                || (item.app?.localizedStandardContains(word) ?? false)
+                || (item.searchText?.localizedStandardContains(word) ?? false)
+        }
     }
 
     /// The History window: all screenshots in a grid.
@@ -701,6 +762,7 @@ final class AppState {
             size: CGSize(width: 1060, height: 680),
             resizable: true,
             toolbar: true,
+            onKey: { HistoryBrowser.shared.handleKey($0) },
             onClose: { HistoryBrowser.shared.reset() }
         ) {
             HistoryView().environment(self)
@@ -739,10 +801,11 @@ final class AppState {
         pasteboard.writeObjects(items.map { $0.currentURL as NSURL })
     }
 
-    func share(_ items: [HistoryItem]) {
-        guard !items.isEmpty, let anchor = shelf.anchorView else { return }
+    func share(_ items: [HistoryItem], from view: NSView? = nil) {
+        guard !items.isEmpty, let anchor = view ?? shelf.anchorView else { return }
         let picker = NSSharingServicePicker(items: items.map(\.currentURL))
-        picker.show(relativeTo: NSRect(x: 20, y: 20, width: 1, height: 1), of: anchor, preferredEdge: .maxY)
+        let x = view == nil ? 20 : anchor.bounds.midX
+        picker.show(relativeTo: NSRect(x: x, y: 20, width: 1, height: 1), of: anchor, preferredEdge: .maxY)
     }
 
     func openRoot() {
@@ -810,15 +873,15 @@ final class AppState {
 
         // Fit the window to the screenshot, up to 85% of the screen.
         let screen = NSScreen.main?.visibleFrame.size ?? CGSize(width: 1440, height: 900)
-        let chrome = CGSize(width: 56, height: 130)
+        let chrome = CGSize(width: 56, height: 190)
         let factor = min(
             1,
             (screen.width * 0.85 - chrome.width) / model.pointSize.width,
             (screen.height * 0.85 - chrome.height) / model.pointSize.height
         )
         let size = CGSize(
-            width: max(1120, model.pointSize.width * factor + chrome.width),
-            height: max(560, model.pointSize.height * factor + chrome.height)
+            width: max(EditorView.minSize.width, model.pointSize.width * factor + chrome.width),
+            height: max(EditorView.minSize.height, model.pointSize.height * factor + chrome.height)
         )
 
         WindowManager.shared.show(
@@ -929,47 +992,67 @@ final class AppState {
     }
 
     func rename(_ item: HistoryItem, to raw: String) {
-        let base = Namer.cleanManual(raw)
+        var base = Namer.cleanManual(raw)
+        // Typed with the extension, as in Finder.
+        let ext = "." + item.currentURL.pathExtension
+        if ext.count > 1, base.lowercased().hasSuffix(ext.lowercased()) { base.removeLast(ext.count) }
         guard !base.isEmpty, base != item.baseName else { return }
         perform(item) { try FileOrganizer.rename(item.currentURL, toBase: base) }
     }
 
     func restoreOriginalName(_ item: HistoryItem) {
-        guard item.originalBase != item.baseName else { return }
+        guard item.isRenamed else { return }
         perform(item) { try FileOrganizer.rename(item.currentURL, toBase: item.originalBase) }
     }
 
-    func trash(_ item: HistoryItem) {
+    func trash(_ item: HistoryItem) { trash([item]) }
+
+    /// Moves files to the Trash. One Undo brings all of them back.
+    func trash(_ items: [HistoryItem]) {
+        guard !items.isEmpty else { return }
         // The next card slides under the cursor, so show its buttons right away.
-        if shelf.hoveringID == item.id {
+        if let hovered = shelf.hoveringID, items.contains(where: { $0.id == hovered }) {
             let visible = visibleShelfItems
-            let index = visible.firstIndex { $0.id == item.id }
+            let index = visible.firstIndex { $0.id == hovered }
             shelf.hoveringID = index.flatMap { visible.indices.contains($0 + 1) ? visible[$0 + 1].id : nil }
         }
-        // The file is already gone, just remove the record.
-        EditBackup.remove(item.id)
-        guard FileManager.default.fileExists(atPath: item.currentURL.path) else {
-            history.removeAll { $0.id == item.id }
-            shelf.selection.remove(item.id)
-            store.save(history)
-            shelf.relayoutSoon()
-            return
-        }
-        do {
-            var resulting: NSURL?
-            try FileManager.default.trashItem(at: item.currentURL, resultingItemURL: &resulting)
-            history.removeAll { $0.id == item.id }
-            shelf.selection.remove(item.id)
-            store.save(history)
-            shelf.relayoutSoon()
-            if let trashed = resulting {
-                lastTrashed = (item, trashed as URL)
-                shelf.showToast(Phrase("В корзине: \(item.title)", "Moved to Trash: \(item.title)"), symbol: "trash",
-                                actionTitle: Phrase("Вернуть", "Undo")) { AppState.shared.undoTrash() }
+        var trashed: [(item: HistoryItem, trashURL: URL)] = []
+        var removed = Set<UUID>()
+        var failed = false
+        for item in items {
+            // The file is already gone, just remove the record.
+            guard FileManager.default.fileExists(atPath: item.currentURL.path) else {
+                EditBackup.remove(item.id)
+                removed.insert(item.id)
+                continue
             }
-        } catch {
-            Log.files.error("Trash failed: \(error.localizedDescription, privacy: .public)")
+            do {
+                var resulting: NSURL?
+                try FileManager.default.trashItem(at: item.currentURL, resultingItemURL: &resulting)
+                removed.insert(item.id)
+                if let resulting { trashed.append((item, resulting as URL)) }
+            } catch {
+                Log.files.error("Trash failed: \(error.localizedDescription, privacy: .public)")
+                failed = true
+            }
+        }
+        history.removeAll { removed.contains($0.id) }
+        shelf.selection.subtract(removed)
+        store.save(history)
+        shelf.relayoutSoon()
+        if !trashed.isEmpty {
+            // Originals of edited screenshots live while Undo is possible, so nothing is lost with it.
+            lastTrashed.forEach { EditBackup.remove($0.item.id) }
+            lastTrashed = trashed
+        }
+        if failed {
             shelf.showToast(Phrase("Не получилось удалить — файл на месте", "Couldn’t delete — the file is still there"), symbol: "exclamationmark.triangle")
+        } else if let first = trashed.first {
+            let count = Phrase.screenshots(trashed.count)
+            let text = trashed.count == 1
+                ? Phrase("В корзине: \(first.item.title)", "Moved to Trash: \(first.item.title)")
+                : Phrase("В корзине: \(count.ru)", "Moved to Trash: \(count.en)")
+            shelf.showToast(text, symbol: "trash", actionTitle: Phrase("Вернуть", "Undo")) { AppState.shared.undoTrash() }
         }
     }
 
@@ -1034,34 +1117,38 @@ final class AppState {
         NSWorkspace.shared.open(archiveFolder)
     }
 
-    /// Roughly 10 seconds to rename one screenshot by hand.
-    var savedMinutes: Int { namedCount * 10 / 60 }
-
     // MARK: Shelf actions
 
-    @ObservationIgnored private var lastTrashed: (item: HistoryItem, trashURL: URL)?
+    @ObservationIgnored private var lastTrashed: [(item: HistoryItem, trashURL: URL)] = []
 
-    /// "Undo" after a delete: moves the file from the Trash back to its place and to the shelf.
+    /// "Undo" after a delete: moves the files from the Trash back to their places and to the shelf.
     func undoTrash() {
-        guard let last = lastTrashed else { return }
-        lastTrashed = nil
-        let original = last.item.currentURL
-        let destination = FileOrganizer.uniqueURL(
-            in: original.deletingLastPathComponent(),
-            base: original.deletingPathExtension().lastPathComponent,
-            ext: original.pathExtension
-        )
-        do {
-            try FileManager.default.moveItem(at: last.trashURL, to: destination)
-            var restored = last.item
-            restored.currentURL = destination
-            let index = history.firstIndex { $0.date < restored.date } ?? history.count
-            history.insert(restored, at: index)
-            store.save(history)
-            shelf.show()
-            shelf.relayoutSoon()
-        } catch {
-            Log.files.error("Undo trash failed: \(error.localizedDescription, privacy: .public)")
+        let batch = lastTrashed
+        guard !batch.isEmpty else { return }
+        lastTrashed = []
+        var failed = false
+        for (item, trashURL) in batch {
+            let original = item.currentURL
+            let destination = FileOrganizer.uniqueURL(
+                in: original.deletingLastPathComponent(),
+                base: original.deletingPathExtension().lastPathComponent,
+                ext: original.pathExtension
+            )
+            do {
+                try FileManager.default.moveItem(at: trashURL, to: destination)
+                var restored = item
+                restored.currentURL = destination
+                let index = history.firstIndex { $0.date < restored.date } ?? history.count
+                history.insert(restored, at: index)
+            } catch {
+                Log.files.error("Undo trash failed: \(error.localizedDescription, privacy: .public)")
+                failed = true
+            }
+        }
+        store.save(history)
+        shelf.show()
+        shelf.relayoutSoon()
+        if failed {
             shelf.showToast(Phrase("Не получилось вернуть — файл остался в Корзине", "Couldn’t restore — the file is still in the Trash"), symbol: "exclamationmark.triangle")
         }
     }
@@ -1115,9 +1202,13 @@ final class AppState {
     }
 
     /// Pin to the top or unpin. Pinned screenshots are never pushed out by new ones.
-    func togglePin(_ item: HistoryItem) {
-        guard let index = history.firstIndex(where: { $0.id == item.id }) else { return }
-        history[index].pinned = history[index].isPinned ? nil : true
+    func togglePin(_ item: HistoryItem) { setPinned(!item.isPinned, for: [item]) }
+
+    func setPinned(_ pinned: Bool, for items: [HistoryItem]) {
+        let ids = Set(items.map(\.id))
+        for index in history.indices where ids.contains(history[index].id) {
+            history[index].pinned = pinned ? true : nil
+        }
         store.save(history)
         shelf.relayoutSoon()
     }

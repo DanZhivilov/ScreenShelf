@@ -24,4 +24,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.servicesProvider = ServiceProvider.shared
         NSUpdateDynamicServices()
     }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        AppState.shared.saveBeforeQuit()
+    }
 }

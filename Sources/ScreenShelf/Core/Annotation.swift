@@ -10,7 +10,7 @@ enum EditorTool: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .select: return tr("Выделить и двигать", "Select and move")
-        case .blur: return tr("Скрыть", "Hide")
+        case .blur: return tr("Размытие", "Blur")
         case .arrow: return tr("Стрелка", "Arrow")
         case .rect: return tr("Рамка", "Rectangle")
         case .pen: return tr("Карандаш", "Pencil")
@@ -19,10 +19,15 @@ enum EditorTool: String, CaseIterable, Identifiable {
         }
     }
 
+    /// One word under the icon.
+    var caption: String {
+        self == .select ? tr("Выбор", "Select") : title
+    }
+
     var symbol: String {
         switch self {
         case .select: return "cursorarrow"
-        case .blur: return "eye.slash"
+        case .blur: return "drop"
         case .arrow: return "arrow.up.right"
         case .rect: return "rectangle"
         case .pen: return "pencil.tip"

@@ -19,7 +19,14 @@ struct ShelfCard: View {
     private var spokenTitle: String {
         if processing { return tr("Новый скрин, даю имя", "New screenshot, naming") }
         if item.failed { return tr("Не удалось обработать: \(item.displayName)", "Couldn’t process: \(item.displayName)") }
-        return "\(item.title), \(item.category.title)"
+        return [item.title, item.appTitle, item.category.title].compactMap { $0 }.joined(separator: ", ")
+    }
+
+    /// The app and, if turned on, the category. The title is only about the screenshot itself.
+    private var details: String? {
+        guard !processing else { return nil }
+        let parts = [item.appTitle, state.showCategoryBadge ? item.category.title : nil].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     private var draftBinding: Binding<String> {
@@ -78,11 +85,11 @@ struct ShelfCard: View {
                         }
                         // On hover, buttons take the place of the time and the name stays whole.
                         if showsActions {
-                            if state.showCategoryBadge { Text(item.category.title) }
+                            if let app = item.appTitle { Text(app).lineLimit(1).padding(.trailing, 92) }
                         } else {
                             RelativeTimeText(
                                 date: item.date,
-                                prefix: !processing && state.showCategoryBadge ? item.category.title : nil
+                                prefix: details
                             )
                         }
                     }
@@ -169,10 +176,12 @@ struct ShelfCard: View {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(Color.primary.opacity(0.06))
             if let thumbnail = shelf.thumbnails[item.id] {
-                Image(nsImage: thumbnail)
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
-                    .transition(.opacity)
+                Color.clear.overlay(alignment: .topLeading) {
+                    Image(nsImage: thumbnail)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                }
+                .transition(.opacity)
             } else if item.failed {
                 Image(systemName: "exclamationmark.triangle")
                     .foregroundStyle(.glassSecondary)
@@ -234,7 +243,9 @@ struct ShelfCard: View {
                     Button(tr("Вернуть как было до правок", "Revert to Original")) { state.restoreEdit(item) }
                 }
             }
-            Button(tr("Вернуть исходное имя", "Restore Original Name")) { state.restoreOriginalName(item) }
+            if item.isRenamed {
+                Button(tr("Вернуть исходное имя", "Restore Original Name")) { state.restoreOriginalName(item) }
+            }
             Divider()
             Button(tr("В корзину", "Move to Trash"), role: .destructive) { state.trash(item) }
         }

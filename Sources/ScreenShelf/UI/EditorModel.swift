@@ -65,6 +65,8 @@ final class EditorModel {
     var patches: [UUID: BlurPatch] = [:]
     var saving = false
     var errorText: Phrase?
+    /// Not an error, just an answer: "No private info found".
+    var note: Phrase?
     /// There are unsaved changes.
     var dirty = false
     /// Same, but including unfinished text and an unapplied crop.
@@ -199,6 +201,7 @@ final class EditorModel {
         if isTyping { commitText() }
         findingPrivate = true
         errorText = nil
+        note = nil
         let input = Unchecked(value: base)
         let size = pixelSize
         Task {
@@ -214,7 +217,7 @@ final class EditorModel {
                 !existing.contains { $0.contains(CGPoint(x: rect.midX, y: rect.midY)) }
             }
             guard !fresh.isEmpty else {
-                errorText = existing.isEmpty
+                note = existing.isEmpty
                     ? Phrase("Личного не нашёл — ничего не скрыто", "No private info found — nothing was hidden")
                     : Phrase("Всё личное уже скрыто", "All private info is already hidden")
                 return
@@ -224,6 +227,8 @@ final class EditorModel {
                 annotations.append(Annotation(shape: .blur(rect, .blur, 1), ink: .black, width: unit * 4))
             }
             refreshPatches()
+            let places = Phrase.count(fresh.count, ru: ("место", "места", "мест"), en: ("place", "places"))
+            note = Phrase("Скрыто: \(places.ru). Проверь, всё ли закрыто", "\(places.en) hidden. Check that nothing is left")
         }
     }
 

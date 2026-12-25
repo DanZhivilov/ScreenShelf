@@ -1,40 +1,5 @@
 import AppKit
-import Observation
 import SwiftUI
-
-enum HistoryFilter: CaseIterable, Identifiable {
-    case all, pinned, today, week, video
-
-    var id: Self { self }
-
-    var title: String {
-        switch self {
-        case .all: tr("Все", "All")
-        case .pinned: tr("Закреплённые", "Pinned")
-        case .today: tr("Сегодня", "Today")
-        case .week: tr("Неделя", "This Week")
-        case .video: tr("Видео", "Videos")
-        }
-    }
-}
-
-/// State of the History window. Previews live only while the window is open.
-@MainActor
-@Observable
-final class HistoryBrowser {
-    static let shared = HistoryBrowser()
-
-    var query = ""
-    var filter: HistoryFilter = .all
-    var thumbnails: [UUID: NSImage] = [:]
-
-    /// Window closed: release previews and reset the search.
-    func reset() {
-        thumbnails = [:]
-        query = ""
-        filter = .all
-    }
-}
 
 /// All screenshots in a grid: search by name, app and text, filters, dragging and actions.
 struct HistoryView: View {
@@ -43,66 +8,30 @@ struct HistoryView: View {
 
     @Bindable private var browser = HistoryBrowser.shared
 
-    private var items: [HistoryItem] {
-        let query = browser.query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let calendar = Calendar.current
-        let weekAgo = Date().addingTimeInterval(-7 * 24 * 60 * 60)
-        let ordered = state.history.filter(\.isPinned) + state.history.filter { !$0.isPinned }
-        return ordered.filter { item in
-            switch browser.filter {
-            case .all: break
-            case .pinned: if !item.isPinned { return false }
-            case .today: if !calendar.isDateInToday(item.date) { return false }
-            case .week: if item.date < weekAgo { return false }
-            case .video: if !item.isVideo { return false }
-            }
-            return query.isEmpty || state.matches(item, query: query)
-        }
-    }
+    private static let spacing: CGFloat = 20
+    private static let tileWidth: CGFloat = 190
 
     var body: some View {
-        let visible = items
+        let visible = browser.items
         Group {
             if visible.isEmpty {
-                Group {
-                    if browser.query.isEmpty {
-                        ContentUnavailableView(
-                            tr("Здесь пока пусто", "No Screenshots Yet"),
-                            systemImage: "photo.on.rectangle",
-                            description: Text(tr("Сделай скрин — ⌘⇧4, и он появится тут.", "Press ⌘⇧4 to take one, and it’ll show up here."))
-                        )
-                    } else {
-                        ContentUnavailableView(
-                            tr("Ничего не нашлось", "No Results"),
-                            systemImage: "magnifyingglass",
-                            description: Text(tr("Попробуй другое слово или фильтр «Все».", "Try another word or the All filter."))
-                        )
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                empty.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ScrollView {
-                    LazyVGrid(
-                        columns: [GridItem(.adaptive(minimum: 190, maximum: 280), spacing: 20)],
-                        spacing: 24
-                    ) {
-                        ForEach(visible) { item in
-                            HistoryTile(item: item)
-                        }
-                    }
-                    .padding(20)
-                }
+                grid(visible)
             }
-
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .frame(minWidth: 760, minHeight: 420)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !browser.selection.isEmpty { SelectionBar(items: browser.selectedItems) }
+        }
         .background {
             // ⌘F goes straight to search.
             Button("") { searchFocused = true }
                 .keyboardShortcut("f", modifiers: .command)
                 .opacity(0)
                 .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
         .navigationTitle(tr("История", "History"))
         .navigationSubtitle(Phrase.screenshots(visible.count).text)
@@ -124,106 +53,292 @@ struct HistoryView: View {
             }
         }
     }
+
+    private func grid(_ visible: [HistoryItem]) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: Self.tileWidth, maximum: 280), spacing: Self.spacing)],
+                    spacing: 24
+                ) {
+                    ForEach(visible) { item in
+                        HistoryTile(item: item)
+                    }
+                }
+                .padding(Self.spacing)
+                .background {
+                    // A click past the tiles clears the selection.
+                    Color.clear.contentShape(Rectangle()).onTapGesture {
+                        browser.renamingID = nil
+                        browser.deselect()
+                    }
+                }
+            }
+            .onGeometryChange(for: Int.self) { geometry in
+                let width = geometry.size.width - Self.spacing * 2
+                return max(1, Int((width + Self.spacing) / (Self.tileWidth + Self.spacing)))
+            } action: { columns in
+                browser.columns = columns
+            }
+            .onChange(of: browser.focusID) { _, id in
+                if let id { proxy.scrollTo(id) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var empty: some View {
+        if !browser.query.isEmpty {
+            ContentUnavailableView {
+                Label(tr("Ничего не нашлось", "No Results"), systemImage: "magnifyingglass")
+            } description: {
+                Text(tr("Попробуй другое слово.", "Try another word."))
+            } actions: {
+                if browser.filter != .all { showAll }
+            }
+        } else if browser.filter != .all, !state.history.isEmpty {
+            ContentUnavailableView {
+                Label(tr("Здесь пусто", "Nothing Here"), systemImage: "line.3.horizontal.decrease.circle")
+            } description: {
+                Text(tr("В «\(browser.filter.title)» нет скринов.", "No screenshots in “\(browser.filter.title)”."))
+            } actions: {
+                showAll
+            }
+        } else if let problem = state.folderProblem {
+            ContentUnavailableView {
+                Label(problem.title.text, systemImage: "folder.badge.questionmark")
+            } description: {
+                Text(problem.explanation.text)
+            } actions: {
+                Button(tr("Исправить…", "Fix…")) { state.showFolderHelp() }
+            }
+        } else {
+            ContentUnavailableView(
+                tr("Скринов пока нет", "No Screenshots Yet"),
+                systemImage: "photo.on.rectangle",
+                description: Text(tr("Нажми ⌘⇧4, и скрин появится здесь.", "Press ⌘⇧4 to take one, and it’ll show up here."))
+            )
+        }
+    }
+
+    private var showAll: some View {
+        Button(tr("Показать все", "Show All")) { browser.filter = .all }
+    }
+}
+
+/// Commands for the selected screenshots.
+private struct SelectionBar: View {
+    let items: [HistoryItem]
+
+    @Environment(AppState.self) private var state
+    private var browser: HistoryBrowser { .shared }
+
+    var body: some View {
+        HStack(spacing: 18) {
+            Text(tr("Выбрано: \(items.count)", "\(items.count) selected"))
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+            if items.count == 1 {
+                button(tr("Переименовать", "Rename"), "pencil", key: "⌘R") { browser.beginRename(items[0]) }
+            }
+            button(tr("Копировать", "Copy"), "doc.on.doc", key: "⌘C") { browser.copy(items) }
+            button(tr("Отправить", "Share"), "square.and.arrow.up") {
+                state.share(items, from: WindowManager.shared.window(id: "history")?.contentView)
+            }
+            button(tr("В корзину", "Move to Trash"), "trash", key: "⌫") { browser.trash(items) }
+            IconButton(title: tr("Снять выделение", "Deselect"), symbol: "xmark", help: tr("Снять выделение — Esc", "Deselect — Esc")) {
+                browser.deselect()
+            }
+        }
+        .buttonStyle(.plain)
+        .font(.system(size: 13))
+        .lineLimit(1)
+        .fixedSize()
+        .padding(.leading, 18)
+        .padding(.trailing, 10)
+        .frame(height: 40)
+        .glassEffect(.regular, in: .capsule)
+        .padding(.bottom, 16)
+    }
+
+    private func button(_ title: String, _ symbol: String, key: String? = nil, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol).contentShape(Rectangle())
+        }
+        .help(key.map { "\(title) — \($0)" } ?? title)
+    }
 }
 
 private struct HistoryTile: View {
     let item: HistoryItem
 
     @Environment(AppState.self) private var state
+    @FocusState private var fieldFocused: Bool
 
-    /// The app, only if the title doesn't already contain it.
-    private var appName: String? {
-        guard let app = item.app, !item.title.localizedStandardContains(app) else { return nil }
-        return app.capitalized
-    }
+    private var browser: HistoryBrowser { .shared }
+    private var selected: Bool { browser.selection.contains(item.id) }
+    private var renaming: Bool { browser.renamingID == item.id }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             preview
-                .padding(.bottom, 5)
-                .overlay {
-                    if !item.failed {
-                        // Double-click opens, dragging drops into any app.
-                        FileDragSource(
-                            urls: { [item.currentURL] },
-                            onClick: { clicks in
-                                if clicks >= 2 { state.open(item) }
-                            }
-                        )
+                .padding(4)
+                .background {
+                    if selected {
+                        RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.accentColor.opacity(0.9))
                     }
                 }
+                .overlay {
+                    // Click selects, double-click opens, dragging drops into any app.
+                    FileDragSource(
+                        urls: { browser.targets(for: item).filter { !$0.failed }.map(\.currentURL) },
+                        onClick: { clicks in
+                            if clicks >= 2, !item.failed {
+                                state.open(item)
+                            } else {
+                                browser.click(item.id, modifiers: NSEvent.modifierFlags)
+                            }
+                        }
+                    )
+                }
+                .padding(.bottom, 2)
 
-            Text(item.title)
+            VStack(alignment: .leading, spacing: 3) {
+                name
+                HStack(spacing: 4) {
+                    if item.isPinned {
+                        Image(systemName: "pin.fill").font(.system(size: 9))
+                    }
+                    if item.failed {
+                        Text(item.errorLine).lineLimit(1)
+                    } else {
+                        RelativeTimeText(date: item.date, prefix: item.appTitle)
+                    }
+                }
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 6)
+        }
+        .accessibilityElement(children: renaming ? .contain : .ignore)
+        .accessibilityLabel(item.failed ? tr("Не удалось обработать: \(item.displayName)", "Couldn’t process: \(item.displayName)") : item.title)
+        .accessibilityValue([item.appTitle, RelativeTime.string(for: item.date)].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { if !item.failed { state.open(item) } }
+        .accessibilityActions {
+            Button(selected ? tr("Снять выделение", "Deselect") : tr("Выделить", "Select")) { browser.click(item.id, modifiers: .command) }
+            if !item.failed {
+                Button(tr("Переименовать", "Rename")) { browser.beginRename(item) }
+                Button(tr("Копировать", "Copy")) { state.copy(item) }
+            }
+            Button(tr("В корзину", "Move to Trash")) { browser.trash([item]) }
+        }
+        .contextMenu { menu(browser.targets(for: item)) }
+        .task(id: item.currentURL) {
+            guard let image = await Thumbnailer.thumbnail(for: item, box: Thumbnailer.historyBox), !Task.isCancelled else { return }
+            browser.thumbnails[item.id] = image
+        }
+        // Only the previews on screen stay in memory, however long the history is.
+        .onDisappear { browser.thumbnails[item.id] = nil }
+        .onChange(of: renaming) { _, isRenaming in
+            if isRenaming { fieldFocused = true }
+        }
+    }
+
+    @ViewBuilder
+    private var name: some View {
+        if renaming {
+            TextField(tr("Имя файла", "File name"), text: Binding(get: { browser.draft }, set: { browser.draft = $0 }))
+                .textFieldStyle(.roundedBorder)
+                .font(.system(size: 13))
+                .focused($fieldFocused)
+                .onSubmit { browser.commitRename(item) }
+                .onExitCommand { browser.renamingID = nil }
+        } else {
+            Text(item.failed ? item.displayName : item.title)
                 .font(.system(size: 13, weight: .medium))
                 .lineLimit(1)
-                .help(item.displayName)
-            HStack(spacing: 4) {
-                if item.isPinned {
-                    Image(systemName: "pin.fill").font(.system(size: 9))
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    // As on the shelf: a click on the name renames.
+                    let modifiers = NSEvent.modifierFlags.intersection([.command, .shift])
+                    if modifiers.isEmpty, !item.failed { browser.beginRename(item) } else { browser.click(item.id, modifiers: modifiers) }
                 }
-                RelativeTimeText(date: item.date, prefix: appName)
-            }
-            .font(.system(size: 11))
-            .foregroundStyle(.secondary)
+                .help(item.failed ? item.displayName : "\(item.displayName)\n" + tr("Нажми, чтобы переименовать", "Click to rename"))
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(item.failed ? tr("Не удалось обработать: \(item.displayName)", "Couldn’t process: \(item.displayName)") : item.title)
-        .accessibilityValue(RelativeTime.string(for: item.date))
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction { if !item.failed { state.open(item) } }
-        .contextMenu {
-            if !item.failed {
-                Button(tr("Открыть", "Open")) { state.open(item) }
-                Button(tr("Показать в Finder", "Show in Finder")) { state.reveal(item) }
-                Button(item.isPinned ? tr("Открепить", "Unpin") : tr("Закрепить наверху", "Pin to Top")) { state.togglePin(item) }
-                Button(tr("Копировать", "Copy")) { state.copy(item) }
-                if item.isVideo {
-                    Button(tr("Сделать GIF", "Make GIF")) { state.makeGIF(item) }
-                }
-                if !item.isVideo {
-                    Button(tr("Поверх всех окон", "Keep on Top")) { FloatingShotController.shared.show(item.currentURL) }
-                    Button(tr("Скрыть личное", "Hide Private Info")) { state.redactPrivate(item) }
-                    Button(tr("Скопировать текст", "Copy Text")) { state.copyText(item) }
-                    Button(tr("Перевести текст", "Translate Text")) { state.translateText(item) }
-                    Button(tr("Открыть ссылку или QR-код…", "Open Link or QR Code…")) { state.findLinks(item) }
-                    Button(tr("Редактировать…", "Edit…")) { state.openEditor(item) }
-                }
-                Divider()
-            }
-            Button(tr("В корзину", "Move to Trash"), role: .destructive) { state.trash(item) }
+    }
+
+    @ViewBuilder
+    private func menu(_ items: [HistoryItem]) -> some View {
+        let ready = items.filter { !$0.failed }
+        let images = ready.filter { !$0.isVideo }
+        if ready.count == 1, let item = ready.first {
+            Button(tr("Открыть", "Open")) { state.open(item) }
+            Button(tr("Переименовать", "Rename")) { browser.beginRename(item) }
+            Button(tr("Показать в Finder", "Show in Finder")) { state.reveal(item) }
         }
-        .task(id: item.currentURL) {
-            if let image = await Self.loadThumbnail(item) {
-                HistoryBrowser.shared.thumbnails[item.id] = image
+        if !ready.isEmpty {
+            let pinned = ready.allSatisfy(\.isPinned)
+            Button(pinned ? tr("Открепить", "Unpin") : tr("Закрепить наверху", "Pin to Top")) { state.setPinned(!pinned, for: ready) }
+            Button(tr("Копировать", "Copy")) { browser.copy(ready) }
+        }
+        if ready.count == 1, let item = ready.first, item.isVideo {
+            Button(tr("Сделать GIF", "Make GIF")) { state.makeGIF(item) }
+        }
+        if !images.isEmpty {
+            Button(tr("Поверх всех окон", "Keep on Top")) { FloatingShotController.shared.show(images.map(\.currentURL)) }
+        }
+        if images.count > 1 {
+            Button(tr("Собрать в PDF", "Make PDF")) { state.exportPDF(images) }
+        }
+        if ready.count == 1, let item = images.first {
+            Divider()
+            Button(tr("Редактировать…", "Edit…")) { state.openEditor(item) }
+            Button(tr("Скрыть личное", "Hide Private Info")) { state.redactPrivate(item) }
+            if state.hasEditBackup(item) {
+                Button(tr("Вернуть как было до правок", "Revert to Original")) { state.restoreEdit(item) }
             }
+            Divider()
+            Button(tr("Скопировать текст", "Copy Text")) { state.copyText(item) }
+            Button(tr("Перевести текст", "Translate Text")) { state.translateText(item) }
+            Button(tr("Открыть ссылку или QR-код…", "Open Link or QR Code…")) { state.findLinks(item) }
+        }
+        let renamed = ready.filter(\.isRenamed)
+        if !renamed.isEmpty {
+            Divider()
+            Button(renamed.count == 1 ? tr("Вернуть исходное имя", "Restore Original Name") : tr("Вернуть исходные имена", "Restore Original Names")) {
+                renamed.forEach(state.restoreOriginalName)
+            }
+        }
+        Divider()
+        Button(items.count == 1 ? tr("В корзину", "Move to Trash") : tr("В корзину: \(items.count)", "Move \(items.count) to Trash"), role: .destructive) {
+            browser.trash(items)
         }
     }
 
     private var preview: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color.primary.opacity(0.06))
-            if let thumbnail = HistoryBrowser.shared.thumbnails[item.id] {
-                Image(nsImage: thumbnail)
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
+                .fill(Color(nsColor: .windowBackgroundColor))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.primary.opacity(0.06)))
+            if let thumbnail = browser.thumbnails[item.id] {
+                Color.clear.overlay(alignment: .topLeading) {
+                    Image(nsImage: thumbnail)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                }
             } else {
                 Image(systemName: item.failed ? "exclamationmark.triangle" : (item.isVideo ? "film" : "photo"))
                     .foregroundStyle(.secondary)
             }
             if item.isVideo {
-                VStack {
-                    Spacer()
-                    HStack {
-                        Spacer()
-                        Image(systemName: "play.fill")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .padding(5)
-                            .background(Color.black.opacity(0.55), in: Circle())
-                            .padding(6)
-                    }
-                }
+                Image(systemName: "play.fill")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(5)
+                    .background(Color.black.opacity(0.55), in: Circle())
+                    .padding(6)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             }
         }
         .frame(height: 136)
@@ -233,18 +348,5 @@ private struct HistoryTile: View {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5)
         )
-    }
-
-    /// Sharper preview than on the shelf (bigger tile), still downscaled, never the full image in memory.
-    private static func loadThumbnail(_ item: HistoryItem) async -> NSImage? {
-        if item.isVideo {
-            return await Thumbnailer.thumbnail(for: item)
-        }
-        let url = item.currentURL
-        let image = await Task.detached(priority: .utility) {
-            Unchecked(value: Thumbnailer.cgImage(url: url, maxPixelSize: 520))
-        }.value.value
-        guard let image else { return nil }
-        return NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
     }
 }

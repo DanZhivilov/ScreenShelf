@@ -55,9 +55,9 @@ extension ShapeStyle where Self == Color {
 /// A group of buttons on glass. The system handles Reduce Transparency itself.
 /// Groups with the same id morph into each other when their content changes.
 extension View {
-    func glassGroup(_ id: String, in namespace: Namespace.ID) -> some View {
+    func glassGroup(_ id: String, in namespace: Namespace.ID, height: CGFloat = 40) -> some View {
         padding(.horizontal, 6)
-            .frame(height: 40)
+            .frame(height: height)
             .glassEffect(.regular.interactive(), in: .capsule)
             .glassEffectID(id, in: namespace)
     }
@@ -89,6 +89,11 @@ enum RelativeTime {
 
     private static let russian = Formatters(.russian)
     private static let english = Formatters(.english)
+
+    /// "Dec 21, 12:00 PM" / "21 дек., 12:00"
+    static func day(_ date: Date, language: AppLanguage = .current) -> String {
+        (language == .russian ? russian : english).day.string(from: date)
+    }
 
     static func string(for date: Date, now: Date = Date(), language: AppLanguage = .current) -> String {
         let seconds = now.timeIntervalSince(date)

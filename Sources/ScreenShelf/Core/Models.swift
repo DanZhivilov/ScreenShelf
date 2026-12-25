@@ -69,19 +69,46 @@ struct HistoryItem: Codable, Identifiable, Equatable, Sendable {
 
     var displayName: String { currentURL.lastPathComponent }
     var baseName: String { currentURL.deletingPathExtension().lastPathComponent }
-    /// Name for display: no extension or hyphens. The file on disk keeps its name (see displayName).
-    var title: String { Self.title(fromBase: baseName) }
+    /// Name for display: what the screenshot is about, without the app, extension and hyphens.
+    /// The app is on the second line of the card. The file on disk keeps its full name (see displayName).
+    var title: String { Self.title(fromBase: baseName, app: app, language: .current) }
 
-    static func title(fromBase base: String) -> String {
-        // The date and duration in the name repeat the second line of the card, so drop them.
+    /// The app for the second line. nil if the title already names it.
+    var appTitle: String? {
+        guard let app, Self.stamp(in: baseName) == nil else { return nil }
+        return AppNames.title(app)
+    }
+
+    static func title(fromBase base: String, app: String?, language: AppLanguage) -> String {
+        // No text on the screenshot: the app, date and time tell such screenshots apart.
+        if let stamp = stamp(in: base) {
+            let name = stamp.name == app ? AppNames.title(stamp.name) : readable(stamp.name)
+            let copy = stamp.copy.map { " (\($0))" } ?? ""
+            return "\(name), \(RelativeTime.day(stamp.date, language: language))\(copy)"
+        }
+        if let app, base.hasPrefix(app + "-") {
+            return readable(String(base.dropFirst(app.count + 1)))
+        }
+        return readable(base)
+    }
+
+    /// Our own names with a date: figma-2026-12-24-1509, recording-2026-12-24-1509-1m20s-2.
+    private static func stamp(in base: String) -> (name: String, date: Date, copy: String?)? {
         // Duration comes in both formats: 1м20с and 1m20s.
-        var text = base.replacing(#/-\d{4}-\d{2}-\d{2}-\d{4}(-(\d+[чh])?(\d+[мm])?(\d+[сs])?)?(-\d+)?$/#, with: "")
-        if text.isEmpty { text = base }
+        let pattern = #/(.+)-(\d{4}-\d{2}-\d{2}-\d{4})(?:-(?:\d+[чh])?(?:\d+[мm])?(?:\d+[сs]))?(?:-(\d+))?/#
+        guard let match = base.wholeMatch(of: pattern), let date = Namer.date(fromStamp: String(match.output.2)) else { return nil }
+        return (String(match.output.1), date, match.output.3.map(String.init))
+    }
+
+    private static func readable(_ base: String) -> String {
         // A hyphen between digits is part of a date or number, the rest are just spaces.
-        text = text.replacing(#/(?<before>\D)-|-(?<after>\D)/#) { match in
+        let text = base.replacing(#/(?<before>\D)-|-(?<after>\D)/#) { match in
             "\(match.output.before ?? "") \(match.output.after ?? "")"
         }
         return text.prefix(1).uppercased() + text.dropFirst()
     }
+
+    /// The file has a name different from the one macOS gave it.
+    var isRenamed: Bool { originalBase != baseName }
     var originalBase: String { (originalName as NSString).deletingPathExtension }
 }

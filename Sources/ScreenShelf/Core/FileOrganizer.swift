@@ -58,7 +58,13 @@ enum FileOrganizer {
     }
 
     static func rename(_ url: URL, toBase base: String) throws -> URL {
-        let destination = uniqueURL(in: url.deletingLastPathComponent(), base: base, ext: url.pathExtension)
+        let folder = url.deletingLastPathComponent()
+        let ext = url.pathExtension
+        // Only the letter case changes: the "taken" name is this very file.
+        let sameFile = url.deletingPathExtension().lastPathComponent.lowercased() == base.lowercased()
+        let destination = sameFile
+            ? folder.appendingPathComponent(ext.isEmpty ? base : "\(base).\(ext)")
+            : uniqueURL(in: folder, base: base, ext: ext)
         try fm.moveItem(at: url, to: destination)
         return destination
     }

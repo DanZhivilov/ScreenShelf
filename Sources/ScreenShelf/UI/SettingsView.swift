@@ -2,12 +2,13 @@ import AppKit
 import SwiftUI
 
 enum SettingsTab: CaseIterable {
-    case shelf, general, updates
+    case shelf, general, folder, updates
 
     var title: Phrase {
         switch self {
         case .shelf: Phrase("Полочка", "Shelf")
         case .general: Phrase("Основное", "General")
+        case .folder: Phrase("Скрины", "Screenshots")
         case .updates: Phrase("Обновления", "Updates")
         }
     }
@@ -16,6 +17,7 @@ enum SettingsTab: CaseIterable {
         switch self {
         case .shelf: "rectangle.stack"
         case .general: "gearshape"
+        case .folder: "folder"
         case .updates: "arrow.down.circle"
         }
     }
@@ -108,58 +110,46 @@ struct SettingsView: View {
                     .pickerStyle(.segmented)
                 }
 
-                Section {
-                    Toggle(tr("Всплывать после скрина", "Show the shelf after each screenshot"), isOn: Binding(
-                        get: { !state.pausePopup },
-                        set: { state.pausePopup = !$0 }
-                    ))
-                    Toggle(tr("Не всплывать поверх видео и презентаций на весь экран", "Stay hidden over full-screen videos and presentations"), isOn: $state.quietInFullScreen)
-                    Toggle(tr("Встряхни мышку, перетаскивая файл, — появится полочка", "Shake the pointer while dragging a file to show the shelf"), isOn: $state.shakeToShow)
-                    Toggle(tr("Сразу копировать новый скрин в буфер", "Copy new screenshots to the clipboard"), isOn: $state.autoCopyNew)
-                    Picker(tr("Убирать старые скрины в архив", "Archive old screenshots"), selection: $state.archiveAfterDays) {
-                        Text(tr("Никогда", "Never")).tag(0)
-                        Text(tr("Через 3 дня", "After 3 Days")).tag(3)
-                        Text(tr("Через неделю", "After 1 Week")).tag(7)
-                        Text(tr("Через 2 недели", "After 2 Weeks")).tag(14)
-                        Text(tr("Через месяц", "After 1 Month")).tag(30)
-                    }
-                    if state.archiveAfterDays > 0 {
-                        Text(tr(
-                            "Незакреплённые скрины старше срока переезжают в папку «\(state.archiveFolder.lastPathComponent)». Ничего не удаляется.",
-                            "Older screenshots that aren’t pinned move to the “\(state.archiveFolder.lastPathComponent)” folder. Nothing is ever deleted."
-                        ))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Toggle(tr("Прятать полочку на скриншотах и записи экрана", "Hide the shelf in screenshots and recordings"), isOn: $state.hideFromCapture)
-                        Text(tr("Полочка не попадёт в кадр. Экспериментально: часть программ записи может её всё равно видеть.", "Keeps the shelf out of the frame. Experimental: some recording apps may still capture it."))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Toggle(tr("Запускать при входе в систему", "Open at login"), isOn: Binding(
+                Section(tr("Запуск", "Startup")) {
+                    Toggle(tr("Открывать при входе", "Open at login"), isOn: Binding(
                         get: { state.launchAtLogin },
                         set: { state.setLaunchAtLogin($0) }
                     ))
-                    if let error = state.loginError {
-                        Text(error.text).font(.caption).foregroundStyle(.red)
-                    }
-                    Picker(tr("Хоткей полочки", "Shelf shortcut"), selection: $state.hotKeyPreset) {
+                    if let error = state.loginError { problemText(error) }
+                }
+
+                Section(tr("После скрина", "After a screenshot")) {
+                    Toggle(tr("Показывать полочку", "Show the shelf"), isOn: Binding(
+                        get: { !state.pausePopup },
+                        set: { state.pausePopup = !$0 }
+                    ))
+                    Toggle(tr("Не показывать поверх полноэкранных программ", "Stay hidden over full-screen apps"), isOn: $state.quietInFullScreen)
+                        .disabled(state.pausePopup)
+                    Toggle(tr("Копировать скрин в буфер", "Copy the screenshot to the clipboard"), isOn: $state.autoCopyNew)
+                }
+
+                Section(tr("Клавиши и мышь", "Keyboard and pointer")) {
+                    Picker(tr("Открыть полочку", "Open the shelf"), selection: $state.hotKeyPreset) {
                         ForEach(HotKeyPreset.allCases) { preset in
                             Text(preset.title).tag(preset)
                         }
                     }
-                    if let error = state.hotKeyError {
-                        Text(error.text).font(.caption).foregroundStyle(.red)
-                    }
-                    Toggle(tr("⌥⇧C — скопировать последний скрин", "⌥⇧C copies the latest screenshot"), isOn: $state.copyLastHotKeyOn)
-                    if let error = state.copyHotKeyError {
-                        Text(error.text).font(.caption).foregroundStyle(.red)
-                    }
+                    if let error = state.hotKeyError { problemText(error) }
+                    Toggle(tr("⌥⇧C копирует последний скрин", "⌥⇧C copies the latest screenshot"), isOn: $state.copyLastHotKeyOn)
+                    if let error = state.copyHotKeyError { problemText(error) }
+                    Toggle(tr("Показывать полочку, если встряхнуть файл", "Shake a dragged file to show the shelf"), isOn: $state.shakeToShow)
                 }
 
                 Section {
-                    LabeledContent(tr("Папка скриншотов", "Screenshots folder")) {
+                    Toggle(tr("Прятать полочку на скринах и записях", "Hide the shelf in screenshots and recordings"), isOn: $state.hideFromCapture)
+                } header: {
+                    Text(tr("Приватность", "Privacy"))
+                } footer: {
+                    Text(tr("Некоторые программы записи всё равно могут её видеть.", "Some recording apps may still capture it."))
+                }
+            case .folder:
+                Section {
+                    LabeledContent(tr("Папка", "Folder")) {
                         Text(state.watchedFolder.path)
                             .lineLimit(1)
                             .truncationMode(.middle)
@@ -185,6 +175,22 @@ struct SettingsView: View {
                 } footer: {
                     Text(tr("Это настройка самой macOS: сюда сохраняются все новые скрины и записи. Старые останутся на месте.", "This is the macOS setting: all new screenshots and recordings are saved here. Existing ones stay where they are."))
                 }
+
+                Section {
+                    Picker(tr("Убирать старые в архив", "Archive old screenshots"), selection: $state.archiveAfterDays) {
+                        Text(tr("Никогда", "Never")).tag(0)
+                        Text(tr("Через 3 дня", "After 3 Days")).tag(3)
+                        Text(tr("Через неделю", "After 1 Week")).tag(7)
+                        Text(tr("Через 2 недели", "After 2 Weeks")).tag(14)
+                        Text(tr("Через месяц", "After 1 Month")).tag(30)
+                    }
+                    LabeledContent(tr("Скринов названо", "Screenshots named"), value: state.namedCount.formatted())
+                } footer: {
+                    Text(tr(
+                        "Незакреплённые скрины переезжают в папку «\(state.archiveFolder.lastPathComponent)». Ничего не удаляется.",
+                        "Screenshots that aren’t pinned move to the “\(state.archiveFolder.lastPathComponent)” folder. Nothing is deleted."
+                    ))
+                }
             case .updates:
                 Section {
                     LabeledContent(tr("Версия", "Version"), value: state.currentVersion)
@@ -207,17 +213,16 @@ struct SettingsView: View {
                         }
                     }
                 }
-
-                Section(tr("Статистика", "Statistics")) {
-                    LabeledContent(tr("Скринов разобрано", "Screenshots organized"), value: "\(state.namedCount)")
-                    LabeledContent(tr("Сэкономлено", "Time saved"), value: tr("≈ \(state.savedMinutes) мин", "≈ \(state.savedMinutes) min"))
-                }
             }
         }
         .formStyle(.grouped)
         .scrollDisabled(true)
         .fixedSize(horizontal: false, vertical: true)
         .frame(width: 520)
+    }
+
+    private func problemText(_ error: Phrase) -> some View {
+        Text(error.text).font(.caption).foregroundStyle(.red)
     }
 }
 

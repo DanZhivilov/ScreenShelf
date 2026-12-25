@@ -66,16 +66,15 @@ final class WindowManager {
         labelTabs()
         controller.tabViewItems = tabs.map(\.item)
         let window = NSWindow(contentViewController: controller)
-        window.title = title.text
+        window.title = tabs.first?.title.text ?? title.text
         window.styleMask = [.titled, .closable]
         window.toolbarStyle = .preference
         retitlers[id] = { [weak window, weak controller] in
             guard let window, let controller else { return }
-            // Until the first tab switch the title is the window name, then the tab name.
-            let showsWindowTitle = [title.ru, title.en].contains(window.title)
             labelTabs()
+            // The title is the name of the open tab, as in system apps.
             let index = controller.selectedTabViewItemIndex
-            window.title = showsWindowTitle || !tabs.indices.contains(index) ? title.text : tabs[index].title.text
+            window.title = tabs.indices.contains(index) ? tabs[index].title.text : title.text
         }
         present(window, id: id, onClose: onClose)
     }

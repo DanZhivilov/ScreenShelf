@@ -40,6 +40,16 @@ struct ShelfView: View {
 
             list
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                // After the frame: an empty list has no size of its own, and the text would be cut off.
+                .overlay {
+                    if items.isEmpty {
+                        empty
+                            .font(.system(size: 12))
+                            .foregroundStyle(.glassSecondary)
+                            .transition(.opacity)
+                    }
+                }
+                .animation(.easeInOut(duration: 0.2), value: items.isEmpty)
 
             // The toast takes the place of the bottom row instead of expanding the shelf.
             ZStack {
@@ -117,15 +127,25 @@ struct ShelfView: View {
                 }
             }
         }
-        .overlay {
-            if items.isEmpty {
-                Text(state.shelf.searching && !state.shelf.query.isEmpty ? tr("Ничего не нашлось", "No results") : tr("Скринов пока нет", "No screenshots yet"))
-                    .font(.system(size: 12))
-                    .foregroundStyle(.glassSecondary)
-                    .transition(.opacity)
+    }
+
+    /// Says what to do next, not only that there is nothing here.
+    @ViewBuilder
+    private var empty: some View {
+        if state.shelf.searching, !state.shelf.query.isEmpty {
+            Text(tr("Ничего не нашлось", "No results"))
+        } else if let problem = state.folderProblem {
+            VStack(spacing: 6) {
+                Text(problem.title.text).lineLimit(1).truncationMode(.middle)
+                Button(tr("Исправить…", "Fix…")) { state.showFolderHelp() }
+                    .controlSize(.small)
+            }
+        } else {
+            VStack(spacing: 3) {
+                Text(tr("Скринов пока нет", "No screenshots yet")).fontWeight(.medium).foregroundStyle(Color.primary)
+                Text(tr("Нажми ⌘⇧4, чтобы сделать первый", "Press ⌘⇧4 to take one"))
             }
         }
-        .animation(.easeInOut(duration: 0.2), value: items.isEmpty)
     }
 
     /// A new screenshot slides in from the top; a deleted one fades in place and its neighbors close up.

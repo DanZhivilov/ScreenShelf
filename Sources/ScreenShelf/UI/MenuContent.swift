@@ -23,7 +23,8 @@ struct MenuContent: View {
 
         Divider()
 
-        Button(tr("Показать полочку  \(state.hotKeyPreset.title)", "Show Shelf  \(state.hotKeyPreset.title)")) { state.shelf.toggle() }
+        Button(tr("Показать полочку", "Show Shelf")) { state.shelf.toggle() }
+            .keyboardShortcut(state.hotKeyPreset.menuShortcut)
         Button(tr("История скринов…", "Screenshot History…")) { state.showHistory() }
             .keyboardShortcut("y")
         Button(tr("Скопировать последний скрин", "Copy Latest Screenshot")) { state.copyLastScreen() }
@@ -37,7 +38,7 @@ struct MenuContent: View {
                 Text(tr("Пока пусто", "Nothing yet"))
             }
             ForEach(Array(state.history.prefix(10))) { item in
-                Button(item.displayName) { state.reveal(item) }
+                Button(item.title) { state.reveal(item) }
             }
         }
 

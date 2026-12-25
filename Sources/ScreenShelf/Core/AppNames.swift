@@ -28,6 +28,16 @@ enum AppNames {
         "com.apple.Translate": "translate",
     ]
 
+    /// Names that a plain capital letter doesn't fix.
+    private static let titles: [String: String] = [
+        "vscode": "VS Code", "iterm": "iTerm", "whatsapp": "WhatsApp", "pycharm": "PyCharm",
+    ]
+
+    /// The app name for display: "safari" → "Safari".
+    static func title(_ short: String) -> String {
+        titles[short] ?? short.split(separator: "-").map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
+    }
+
     static func short(bundleID: String?, name: String?) -> String {
         if let bundleID {
             if let known = known[bundleID] { return known }

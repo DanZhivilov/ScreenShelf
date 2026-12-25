@@ -14,9 +14,7 @@ enum DebugLog {
         if let project = Bundle.main.object(forInfoDictionaryKey: "ScreenShelfProject") as? String {
             return URL(fileURLWithPath: project).appendingPathComponent("debug.log")
         }
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("ScreenShelf", isDirectory: true)
-        return support.appendingPathComponent("debug.log")
+        return AppFolder.url.appendingPathComponent("debug.log")
     }()
 
     /// Trims the log when it grows too big, keeping the latest entries.
