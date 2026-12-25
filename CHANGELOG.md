@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.13
+
+- New installer: open ScreenShelf.dmg and drag the app to Applications.
+- New welcome in three short steps, with Open at Login, the screenshots folder and your first screenshot.
+- Clearer names: the subject comes first and the app is below it. Hover to see the full file name.
+- Screenshots without text show the app, date and time, so they are easy to tell apart.
+- History: select several screenshots, rename, restore the original name and undo a delete, with the mouse or the keyboard.
+- History keeps the last 1,000 screenshots instead of 50 and uses less memory while you scroll.
+- Previews start from the top left corner, so headings are no longer cut off.
+- Editor: tools have captions, and Hide Private Info is a separate button.
+- Settings are divided into groups. The screenshots folder and archive have their own tab.
+- The empty shelf now tells you what to do next.
+- Fixed: history could be cleared when the screenshots folder was moved or access to it was lost.
+- Fixed: a damaged history file is now kept as a copy instead of being overwritten.
+
 ## 2.12
 
 - Works on a Mac in any language and with custom screenshot names.
