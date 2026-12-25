@@ -47,4 +47,10 @@ import Testing
         let pair = [light(average), light(Double(background))].sorted()
         #expect((pair[1] + 0.05) / (pair[0] + 0.05) > 1.8)
     }
+
+    /// Text recognition reads ₸ as T, Latin or Cyrillic.
+    @Test(arguments: [("5 000 T", true), ("1 250 000 Т", true), ("5 000 ₸", true), ("5 000 Tests", false), ("Model 3 T", false)])
+    func tengeReadAsLetter(text: String, isAmount: Bool) {
+        #expect(Patterns.contains(Patterns.amount, in: text) == isAmount)
+    }
 }

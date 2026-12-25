@@ -7,7 +7,8 @@ enum Patterns {
         try! NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
     }
 
-    static let amount = make(#"(?:\d[\d\s.,]*\s?(?:₸|тг|тенге|\$|€|₽|руб))|(?:[\$€]\s?\d[\d\s.,]*)"#)
+    /// Text recognition reads ₸ as the letter T: "5 000 T".
+    static let amount = make(#"(?:\d[\d\s.,]*\s?(?:₸|тг|тенге|\$|€|₽|руб))|(?:[\$€]\s?\d[\d\s.,]*)|(?:\d{1,3}(?:[\s.,]\d{3})+\s?[TТ](?!\w))"#)
     static let secretPrefix = make(#"(?:sk-|ghp_|gho_|github_pat_|xox[abp]-|eyJ)\S*"#)
     static let email = make(#"[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}"#)
     static let url = make(#"(?:https?://|www\.)\S+"#)
