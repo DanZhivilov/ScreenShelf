@@ -54,35 +54,47 @@ struct HistoryView: View {
         }
     }
 
+    private struct Shown: Equatable {
+        var rows: Range<Int>
+        var columns: Int
+        var total: Int
+    }
+
     private func grid(_ visible: [HistoryItem]) -> some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: Self.tileWidth, maximum: 280), spacing: Self.spacing)],
-                    spacing: 24
-                ) {
-                    ForEach(visible) { item in
-                        HistoryTile(item: item)
-                    }
+        GeometryReader { geometry in
+            let width = geometry.size.width - Self.spacing * 2
+            let columns = max(1, Int((width + Self.spacing) / (Self.tileWidth + Self.spacing)))
+            ScrollViewReader { proxy in
+                ScrollView {
+                    HistoryRows(items: visible, columns: columns, spacing: Self.spacing, tiles: browser.tiles)
+                        .padding(Self.spacing)
+                        .background {
+                            // A click past the tiles clears the selection.
+                            Color.clear.contentShape(Rectangle()).onTapGesture {
+                                browser.renamingID = nil
+                                browser.deselect()
+                            }
+                        }
                 }
-                .padding(Self.spacing)
-                .background {
-                    // A click past the tiles clears the selection.
-                    Color.clear.contentShape(Rectangle()).onTapGesture {
-                        browser.renamingID = nil
-                        browser.deselect()
+                .onScrollGeometryChange(for: Shown.self) { scroll in
+                    let top = scroll.visibleRect.minY - Self.spacing
+                    let first = max(0, Int(top / HistoryRows.pitch))
+                    let last = Int(((top + scroll.visibleRect.height) / HistoryRows.pitch).rounded(.up))
+                    return Shown(rows: first..<max(first + 1, last), columns: columns, total: visible.count)
+                } action: { _, shown in
+                    browser.tiles.show(rows: shown.rows, columns: shown.columns, total: shown.total)
+                }
+                .onChange(of: browser.focusID) { _, id in
+                    guard let id, let index = browser.items.firstIndex(where: { $0.id == id }) else { return }
+                    let row = index / columns
+                    if !browser.tiles.built.contains(index) {
+                        // The keyboard moves on from a tile that was scrolled far away.
+                        browser.tiles.show(rows: row..<row + 1, columns: columns, total: visible.count)
                     }
+                    DispatchQueue.main.async { proxy.scrollTo(id) }
                 }
             }
-            .onGeometryChange(for: Int.self) { geometry in
-                let width = geometry.size.width - Self.spacing * 2
-                return max(1, Int((width + Self.spacing) / (Self.tileWidth + Self.spacing)))
-            } action: { columns in
-                browser.columns = columns
-            }
-            .onChange(of: browser.focusID) { _, id in
-                if let id { proxy.scrollTo(id) }
-            }
+            .onChange(of: columns, initial: true) { _, columns in browser.columns = columns }
         }
     }
 
@@ -169,8 +181,55 @@ private struct SelectionBar: View {
     }
 }
 
+/// Rows of tiles. Only the tiles from the window around the visible area exist, see TileWindow.
+private struct HistoryRows: View {
+    let items: [HistoryItem]
+    let columns: Int
+    let spacing: CGFloat
+    let tiles: TileWindow
+
+    static let pitch: CGFloat = 206
+
+    /// A place in a row. It is empty if the tile isn't created yet, or at the end of the last row.
+    private struct Cell: Identifiable {
+        let index: Int
+        let item: HistoryItem?
+        /// Follows the screenshot: a new one shifts the tiles instead of creating them again.
+        var id: String { item?.id.uuidString ?? "\(index)" }
+    }
+
+    private func cells(in row: Int, built: Range<Int>) -> [Cell] {
+        (row * columns..<(row + 1) * columns).map { Cell(index: $0, item: built.contains($0) ? items[$0] : nil) }
+    }
+
+    var body: some View {
+        let count = (items.count + columns - 1) / columns
+        let built = tiles.built.clamped(to: 0..<items.count)
+        let rows = built.isEmpty ? 0..<0 : built.lowerBound / columns..<(built.upperBound - 1) / columns + 1
+        VStack(spacing: 0) {
+            Color.clear.frame(height: CGFloat(rows.lowerBound) * Self.pitch)
+            ForEach(rows, id: \.self) { row in
+                HStack(alignment: .top, spacing: spacing) {
+                    ForEach(cells(in: row, built: built)) { cell in
+                        if let item = cell.item {
+                            HistoryTile(item: item, index: cell.index)
+                                .id(item.id)
+                                .frame(maxWidth: .infinity)
+                        } else {
+                            Color.clear.frame(maxWidth: .infinity, maxHeight: 1)
+                        }
+                    }
+                }
+                .frame(height: Self.pitch, alignment: .top)
+            }
+            Color.clear.frame(height: CGFloat(count - rows.upperBound) * Self.pitch)
+        }
+    }
+}
+
 private struct HistoryTile: View {
     let item: HistoryItem
+    let index: Int
 
     @Environment(AppState.self) private var state
     @FocusState private var fieldFocused: Bool
@@ -234,12 +293,6 @@ private struct HistoryTile: View {
             Button(tr("В корзину", "Move to Trash")) { browser.trash([item]) }
         }
         .contextMenu { menu(browser.targets(for: item)) }
-        .task(id: item.currentURL) {
-            guard let image = await Thumbnailer.thumbnail(for: item, box: Thumbnailer.historyBox), !Task.isCancelled else { return }
-            browser.thumbnails[item.id] = image
-        }
-        // Only the previews on screen stay in memory, however long the history is.
-        .onDisappear { browser.thumbnails[item.id] = nil }
         .onChange(of: renaming) { _, isRenaming in
             if isRenaming { fieldFocused = true }
         }
@@ -321,16 +374,7 @@ private struct HistoryTile: View {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(Color(nsColor: .windowBackgroundColor))
                 .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.primary.opacity(0.06)))
-            if let thumbnail = browser.thumbnails[item.id] {
-                Color.clear.overlay(alignment: .topLeading) {
-                    Image(nsImage: thumbnail)
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
-                }
-            } else {
-                Image(systemName: item.failed ? "exclamationmark.triangle" : (item.isVideo ? "film" : "photo"))
-                    .foregroundStyle(.secondary)
-            }
+            TilePreview(item: item, index: index)
             if item.isVideo {
                 Image(systemName: "play.fill")
                     .font(.system(size: 10, weight: .semibold))
@@ -348,5 +392,48 @@ private struct HistoryTile: View {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5)
         )
+    }
+}
+
+/// The picture in a tile, loaded while the tile is near the visible area.
+private struct TilePreview: View {
+    let item: HistoryItem
+    let index: Int
+    @StateObject private var loaded = LoadedPreview()
+
+    var body: some View {
+        ZStack {
+            if let image = loaded.image {
+                Color.clear.overlay(alignment: .topLeading) {
+                    Image(nsImage: image)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                }
+            } else {
+                Image(systemName: item.failed ? "exclamationmark.triangle" : (item.isVideo ? "film" : "photo"))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onChange(of: index, initial: true) { _, index in HistoryBrowser.shared.tiles.register(loaded, at: index) }
+        .task(id: loaded.isNear ? item.currentURL : nil) {
+            // Only the previews near the visible area stay in memory, however long the history is.
+            guard loaded.isNear else { return loaded.image = nil }
+            guard let image = await PreviewLoader.lanes[index % PreviewLoader.lanes.count].load(item), !Task.isCancelled else { return }
+            loaded.image = image
+        }
+    }
+}
+
+/// Full-size screenshots take a lot of memory while they are being read, so only two are read at a time.
+private actor PreviewLoader {
+    static let lanes = [PreviewLoader(), PreviewLoader()]
+
+    func load(_ item: HistoryItem) async -> NSImage? {
+        // The tile may be gone by the time its turn comes.
+        guard !Task.isCancelled else { return nil }
+        guard !item.isVideo else { return await Thumbnailer.thumbnail(for: item, box: Thumbnailer.historyBox) }
+        guard let image = Thumbnailer.cover(url: item.currentURL, box: Thumbnailer.historyBox) else { return nil }
+        return NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
     }
 }

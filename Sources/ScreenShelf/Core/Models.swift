@@ -98,11 +98,17 @@ struct HistoryItem: Codable, Identifiable, Equatable, Sendable {
         return readable(base)
     }
 
+    // Duration comes in both formats: 1м20с and 1m20s.
+    // Compiled once: titles are read for every tile while History scrolls.
+    nonisolated(unsafe) private static let stampPattern =
+        #/(.+)-(\d{4}-\d{2}-\d{2}-\d{4})(?:-(?:\d+[чh])?(?:\d+[мm])?(?:\d+[сs]))?(?:-(\d+))?/#
+
     /// Our own names with a date: figma-2026-12-24-1509, recording-2026-12-24-1509-1m20s-2.
     private static func stamp(in base: String) -> (name: String, date: Date, copy: String?)? {
-        // Duration comes in both formats: 1м20с and 1m20s.
-        let pattern = #/(.+)-(\d{4}-\d{2}-\d{2}-\d{4})(?:-(?:\d+[чh])?(?:\d+[мm])?(?:\d+[сs]))?(?:-(\d+))?/#
-        guard let match = base.wholeMatch(of: pattern), let date = Namer.date(fromStamp: String(match.output.2)) else { return nil }
+        // Most names have no date at all, and that is quick to see.
+        guard base.utf8.count(where: { (48...57).contains($0) }) >= 12,
+              let match = base.wholeMatch(of: stampPattern),
+              let date = Namer.date(fromStamp: String(match.output.2)) else { return nil }
         return (String(match.output.1), date, match.output.3.map(String.init))
     }
 
@@ -123,11 +129,13 @@ struct HistoryItem: Codable, Identifiable, Equatable, Sendable {
         return text.prefix(1).uppercased() + text.dropFirst()
     }
 
+    /// Hyphens become spaces, except between digits, where they are a part of a date or number.
     private static func spaced(_ base: String) -> String {
-        // A hyphen between digits is part of a date or number, the rest are just spaces.
-        base.replacing(#/(?<before>\D)-|-(?<after>\D)/#) { match in
-            "\(match.output.before ?? "") \(match.output.after ?? "")"
-        }
+        let characters = Array(base)
+        func isDigit(_ index: Int) -> Bool { characters.indices.contains(index) && characters[index].isNumber }
+        return String(characters.indices.map { index in
+            characters[index] == "-" && !(isDigit(index - 1) && isDigit(index + 1)) ? " " : characters[index]
+        })
     }
 
     /// The file has a name different from the one macOS gave it.
