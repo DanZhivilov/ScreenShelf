@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.13.1
+
+- Names come from what is open in the main window: the chat, the page title, the file or folder. Words from the macOS menu, chat lists and the shelf no longer get into names.
+- Similar screenshots of the same screen get the same name with a number.
+- If it isn’t clear what is open, the name is the app, date and time.
+- Names keep short words and capital letters, like Trip to Lisbon.
+- History scrolls smoothly, with 50 screenshots or 1,000.
+- Hide Private Info covers private data with a mosaic that is easy to see on light and dark backgrounds. Nothing of the text is left under it.
+- Fixed: amounts in tenge were sometimes not hidden.
+
 ## 2.13
 
 - New installer: open ScreenShelf.dmg and drag the app to Applications.

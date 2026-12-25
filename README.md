@@ -16,9 +16,9 @@ Free and open source. For Macs with Apple silicon and macOS 26 or later.
 
 ## Names you can read
 
-ScreenShelf reads the text in every new screenshot and names the file after it, usually in under a second. Same shortcuts, same folder, nothing new to learn.
+ScreenShelf finds what is open on every new screenshot, like a page, a chat or a file, and names it after that, usually in under a second. If it isn’t sure, it uses the app, date and time. Same shortcuts, same folder, nothing new to learn.
 
-<img src="docs/images/compare.png" alt="The same six screenshots in two folders. Without ScreenShelf they are named by date and time. With ScreenShelf they have names like notes-lemon-pasta-recipe.">
+<img src="docs/images/compare.png" alt="The same six screenshots in two folders. Without ScreenShelf they are named by date and time. With ScreenShelf they have names like notes-Lemon-pasta-recipe.">
 
 ## Found by any word inside
 
@@ -141,7 +141,7 @@ Found a vulnerability? See [SECURITY.md](SECURITY.md).
 | Translation | Translation, NaturalLanguage |
 | Images, video and PDF | Core Image, Core Graphics, ImageIO, AVFoundation, PDFKit |
 | Update signature check | Security |
-| Tests | Swift Testing, 72 tests |
+| Tests | Swift Testing, 96 tests |
 
 ### Under the hood
 
@@ -154,7 +154,8 @@ Found a vulnerability? See [SECURITY.md](SECURITY.md).
 
 - [`InboxWatcher`](Sources/ScreenShelf/Core/InboxWatcher.swift) reacts to file system events and tells macOS screenshots from other files, in any system language.
 - [`OCRService`](Sources/ScreenShelf/Core/OCRService.swift) reads the text with Vision.
-- [`Namer`](Sources/ScreenShelf/Core/Namer.swift) builds a short name from the app and the text, without private data.
+- [`ScreenSubject`](Sources/ScreenShelf/Core/ScreenSubject.swift) finds what is open in the main window: the chat, page, file or title.
+- [`Namer`](Sources/ScreenShelf/Core/Namer.swift) builds a short file name from it, without private data.
 - [`Updater`](Sources/ScreenShelf/Core/Updater.swift) checks the signature before it installs an update.
 
 [![Latest release](https://img.shields.io/github/v/release/DanZhivilov/ScreenShelf?label=release&color=f3bf4b)](https://github.com/DanZhivilov/ScreenShelf/releases/latest)
