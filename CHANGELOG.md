@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.14
+
+- New Feedback tab in Settings: write a suggestion or report a problem, then send it in Telegram or on GitHub. Also in the menu as Send Feedback.
+
 ## 2.13.1
 
 - Names come from what is open in the main window: the chat, the page title, the file or folder. Words from the macOS menu, chat lists and the shelf no longer get into names.

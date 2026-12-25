@@ -143,6 +143,12 @@ final class WindowManager {
         }
     }
 
+    func selectTab(_ index: Int, id: String) {
+        guard let tabs = windows[id]?.contentViewController as? NSTabViewController,
+              tabs.tabViewItems.indices.contains(index) else { return }
+        tabs.selectedTabViewItemIndex = index
+    }
+
     /// Close at once, without questions.
     func close(id: String) {
         windows[id]?.close()

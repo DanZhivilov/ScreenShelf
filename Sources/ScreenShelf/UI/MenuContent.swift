@@ -56,6 +56,8 @@ struct MenuContent: View {
             }
         }
 
+        Button(tr("Написать разработчику…", "Send Feedback…")) { state.showSettings(tab: .feedback) }
+
         if let error = state.updateError {
             Divider()
             Text("⚠︎ \(error)")

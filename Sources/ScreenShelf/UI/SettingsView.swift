@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 enum SettingsTab: CaseIterable {
-    case shelf, general, folder, updates
+    case shelf, general, folder, updates, feedback
 
     var title: Phrase {
         switch self {
@@ -10,6 +10,7 @@ enum SettingsTab: CaseIterable {
         case .general: Phrase("Основное", "General")
         case .folder: Phrase("Скрины", "Screenshots")
         case .updates: Phrase("Обновления", "Updates")
+        case .feedback: Phrase("Обратная связь", "Feedback")
         }
     }
 
@@ -19,6 +20,7 @@ enum SettingsTab: CaseIterable {
         case .general: "gearshape"
         case .folder: "folder"
         case .updates: "arrow.down.circle"
+        case .feedback: "bubble.left.and.text.bubble.right"
         }
     }
 }
@@ -212,6 +214,40 @@ struct SettingsView: View {
                             }
                         }
                     }
+                }
+            case .feedback:
+                Section {
+                    Picker(tr("Тема", "Topic"), selection: $state.feedbackKind) {
+                        ForEach(Feedback.Kind.allCases) { kind in
+                            Text(kind.title.text).tag(kind)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+
+                    TextField(state.feedbackKind.prompt.text, text: $state.feedbackText,
+                              prompt: Text(state.feedbackKind.prompt.text), axis: .vertical)
+                        .labelsHidden()
+                        .textFieldStyle(.plain)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(7, reservesSpace: true)
+                        .padding(.vertical, 4)
+                } footer: {
+                    Text(tr(
+                        "Откроется Telegram с готовым текстом, останется нажать «Отправить». К нему добавятся только версии ScreenShelf и macOS.",
+                        "Telegram opens with your text filled in, so you only need to press Send. Only the ScreenShelf and macOS versions are added."
+                    ))
+                }
+                Section {
+                    HStack {
+                        Button(tr("Написать на GitHub", "Post on GitHub")) { state.sendFeedbackToGitHub() }
+                            .help(tr("Нужен аккаунт GitHub. Сообщение увидят все.", "Needs a GitHub account. Everyone can see the post."))
+                        Spacer()
+                        Button(tr("Отправить в Telegram", "Send in Telegram")) { state.sendFeedbackToTelegram() }
+                            .buttonStyle(.borderedProminent)
+                    }
+                    .disabled(state.feedback.isEmpty)
+                    if let error = state.feedbackError { problemText(error) }
                 }
             }
         }

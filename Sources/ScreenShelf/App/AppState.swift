@@ -1586,7 +1586,7 @@ final class AppState {
 
     // MARK: Settings
 
-    func showSettings() {
+    func showSettings(tab: SettingsTab? = nil) {
         shelf.hold("settings")
         WindowManager.shared.showTabs(
             id: "settings",
@@ -1600,6 +1600,42 @@ final class AppState {
             },
             onClose: { AppState.shared.shelf.release("settings") }
         )
+        if let tab, let index = SettingsTab.allCases.firstIndex(of: tab) {
+            WindowManager.shared.selectTab(index, id: "settings")
+        }
+    }
+
+    // MARK: Feedback
+
+    /// The draft lives here, so it stays when the tab or the window is closed.
+    var feedbackKind = Feedback.Kind.idea
+    var feedbackText = "" {
+        didSet {
+            if feedbackText.count > Feedback.maxLength { feedbackText = String(feedbackText.prefix(Feedback.maxLength)) }
+        }
+    }
+    var feedbackError: Phrase?
+
+    var feedback: Feedback {
+        Feedback(kind: feedbackKind, text: feedbackText, appVersion: currentVersion, system: Feedback.currentSystem)
+    }
+
+    func sendFeedbackToTelegram() {
+        let app = feedback.telegramAppURL(in: language)
+        let installed = app.flatMap { NSWorkspace.shared.urlForApplication(toOpen: $0) } != nil
+        openFeedback(installed ? app : feedback.telegramWebURL(in: language))
+    }
+
+    func sendFeedbackToGitHub() {
+        openFeedback(feedback.gitHubURL)
+    }
+
+    /// The draft is kept: only the user knows whether it was really sent.
+    private func openFeedback(_ url: URL?) {
+        guard !feedback.isEmpty else { return }
+        let opened = url.map { NSWorkspace.shared.open($0) } ?? false
+        feedbackError = opened ? nil : Phrase("Не получилось открыть. Напиши в Telegram: @\(Feedback.telegram)",
+                                              "Couldn’t open the link. Write to @\(Feedback.telegram) in Telegram.")
     }
 
     func setLaunchAtLogin(_ on: Bool) {
