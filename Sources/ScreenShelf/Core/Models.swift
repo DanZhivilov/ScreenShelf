@@ -30,14 +30,16 @@ struct AppInfo: Equatable, Sendable {
 
 struct OCRLine: Equatable, Sendable {
     let text: String
-    /// Line height (fraction of the frame height). Large text means headings.
-    let height: Double
+    /// Fractions of the image, from its top left corner.
+    let box: CGRect
 }
 
 struct Job: Sendable {
     let url: URL
     let app: AppInfo?
     let placeholderID: UUID
+    /// Windows on the screen, from front to back.
+    var windows: [ScreenWindow] = []
 }
 
 struct HistoryItem: Codable, Identifiable, Equatable, Sendable {
@@ -75,7 +77,8 @@ struct HistoryItem: Codable, Identifiable, Equatable, Sendable {
 
     /// The app for the second line. nil if the title already names it.
     var appTitle: String? {
-        guard let app, Self.stamp(in: baseName) == nil else { return nil }
+        guard let app, Self.stamp(in: baseName) == nil,
+              Self.chat(in: baseName, app: app) == nil else { return nil }
         return AppNames.title(app)
     }
 
@@ -85,6 +88,9 @@ struct HistoryItem: Codable, Identifiable, Equatable, Sendable {
             let name = stamp.name == app ? AppNames.title(stamp.name) : readable(stamp.name)
             let copy = stamp.copy.map { " (\($0))" } ?? ""
             return "\(name), \(RelativeTime.day(stamp.date, language: language))\(copy)"
+        }
+        if let app, let chat = chat(in: base, app: app) {
+            return "\(AppNames.title(app)), \(chat)"
         }
         if let app, base.hasPrefix(app + "-") {
             return readable(String(base.dropFirst(app.count + 1)))
@@ -100,12 +106,28 @@ struct HistoryItem: Codable, Identifiable, Equatable, Sendable {
         return (String(match.output.1), date, match.output.3.map(String.init))
     }
 
+    /// Our names of chats: telegram-чат-Артём, telegram-переписка-2.
+    private static func chat(in base: String, app: String) -> String? {
+        guard AppKind(app) == .messenger, base.hasPrefix(app + "-") else { return nil }
+        let rest = String(base.dropFirst(app.count + 1))
+        let isChat = [Namer.chat, Namer.conversation].contains { phrase in
+            [phrase.ru, phrase.en].contains { rest == $0 || rest.hasPrefix($0 + "-") }
+        }
+        return isChat ? spaced(rest) : nil
+    }
+
     private static func readable(_ base: String) -> String {
+        let text = spaced(base)
+        // New names keep the letters as they were on the screen: "iPhone", "index.html".
+        guard text == text.lowercased(), !text.contains(".") else { return text }
+        return text.prefix(1).uppercased() + text.dropFirst()
+    }
+
+    private static func spaced(_ base: String) -> String {
         // A hyphen between digits is part of a date or number, the rest are just spaces.
-        let text = base.replacing(#/(?<before>\D)-|-(?<after>\D)/#) { match in
+        base.replacing(#/(?<before>\D)-|-(?<after>\D)/#) { match in
             "\(match.output.before ?? "") \(match.output.after ?? "")"
         }
-        return text.prefix(1).uppercased() + text.dropFirst()
     }
 
     /// The file has a name different from the one macOS gave it.

@@ -29,14 +29,15 @@ enum Processor {
             lines = await OCRService.recognize(url: source)
         }
 
-        let app = isVideo ? nil : job.app
+        let screen = isVideo ? nil : await ScreenReader.read(source, lines: lines, windows: job.windows, frontApp: job.app)
+        let app = screen?.app
         let text = lines.map(\.text).joined(separator: "\n")
         let category = Categorizer.categorize(
             CategoryInput(isVideo: isVideo, appShort: app?.short, bundleID: app?.bundleID, text: text)
         )
         DebugLog.write("ocr lines: \(lines.count), app: \(app?.short ?? "nil")")
         let base = Namer.baseName(
-            NameInput(appShort: app?.short, lines: lines, date: date, isVideo: isVideo, duration: duration)
+            NameInput(appShort: app?.short, subject: screen?.subject, date: date, isVideo: isVideo, duration: duration)
         )
 
         do {

@@ -675,6 +675,8 @@ final class AppState {
     private func enqueue(_ urls: [URL]) {
         let app = FrontAppTracker.shared.current
         DebugLog.write("enqueue \(urls.map(\.lastPathComponent)), app: \(app?.short ?? "nil")")
+        // Before the shelf appears: the windows should be as they are in the picture.
+        let windows = ScreenWindow.current(includingOwn: !hideFromCapture)
         for url in urls {
             let ext = url.pathExtension.lowercased()
             let placeholder = HistoryItem(
@@ -687,7 +689,7 @@ final class AppState {
                 duration: nil
             )
             pending.insert(placeholder, at: 0)
-            queue?.enqueue(Job(url: url, app: app, placeholderID: placeholder.id))
+            queue?.enqueue(Job(url: url, app: app, placeholderID: placeholder.id, windows: windows))
         }
         quietNow = quietInFullScreen && FullScreenDetector.isFullScreen(bundleID: app?.bundleID)
         if quietNow {

@@ -43,18 +43,16 @@ import Testing
         #expect(AppNames.title("google-chrome") == "Google Chrome")
     }
 
-    @Test func keywordsStopAtTheEndOfTheHeading() {
-        let heading = [OCRLine(text: "Lemon pasta recipe", height: 0.1), OCRLine(text: "Black pepper", height: 0.03)]
-        #expect(Namer.keywords(from: heading) == ["lemon", "pasta", "recipe"])
-        let short = [OCRLine(text: "Checkout failed", height: 0.1), OCRLine(text: "showReceipt customer", height: 0.03)]
-        #expect(Namer.keywords(from: short) == ["checkout", "failed"])
-        let plain = [OCRLine(text: "Checkout failed", height: 0.03), OCRLine(text: "receipt customer", height: 0.03)]
-        #expect(Namer.keywords(from: plain).count == 4)
-    }
-
-    @Test func twoLinesOfOneHeadingStayInOrder() {
-        let lines = [OCRLine(text: "Slide 7", height: 0.03), OCRLine(text: "Ship less", height: 0.100), OCRLine(text: "sleep better", height: 0.104)]
-        #expect(Namer.keywords(from: lines) == ["ship", "less", "sleep", "better"])
+    @Test func chatsNameTheApp() {
+        func title(_ base: String, _ app: String) -> String { HistoryItem.title(fromBase: base, app: app, language: .russian) }
+        #expect(title("telegram-чат-Артём", "telegram") == "Telegram, чат Артём")
+        #expect(title("telegram-чат-Артём-2", "telegram") == "Telegram, чат Артём 2")
+        #expect(title("telegram-переписка", "telegram") == "Telegram, переписка")
+        #expect(title("whatsapp-chat-with-Design-Team", "whatsapp") == "WhatsApp, chat with Design Team")
+        // Only messengers have chats.
+        #expect(title("safari-чат-поддержки", "safari") == "Чат поддержки")
+        #expect(title("safari-iPhone-tips", "safari") == "iPhone tips")
+        #expect(title("vscode-cart.ts", "vscode") == "cart.ts")
     }
 
     @Test func manualNameCannotHideTheFile() {

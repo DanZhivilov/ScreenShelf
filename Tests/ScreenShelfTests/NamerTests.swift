@@ -5,54 +5,41 @@ import Testing
 struct NamerTests {
     let date = Date(timeIntervalSince1970: 1_765_700_000)
 
-    func name(app: String? = "safari", _ lines: [String]) -> String {
-        let ocr = lines.enumerated().map { OCRLine(text: $1, height: Double(100 - $0)) }
-        return Namer.baseName(NameInput(appShort: app, lines: ocr, date: date, isVideo: false, duration: nil))
+    func name(app: String? = "safari", _ subject: ScreenSubject?, _ language: AppLanguage = .russian) -> String {
+        Namer.baseName(NameInput(appShort: app, subject: subject, date: date, isVideo: false, duration: nil, language: language))
     }
 
-    @Test func cardNumberNeverInName() {
-        let n = name(["Оплата картой 4400 4301 2345 6789 успешно"])
-        #expect(!n.contains("4400"))
-        #expect(!n.contains("6789"))
-        #expect(n.hasPrefix("safari-"))
+    @Test func titleKeepsLettersAndShortWords() {
+        #expect(name(.title("Trip to Lisbon")) == "safari-Trip-to-Lisbon")
+        #expect(name(app: "vscode", .title("Namer.swift")) == "vscode-Namer.swift")
+        #expect(name(app: "chrome", .title("Don’t panic: a guide")) == "chrome-Dont-panic-a-guide")
     }
 
-    @Test func emailAndPhoneNeverInName() {
-        let n = name(["Контакт anna@example.com телефон +7 701 123 45 67 менеджер"])
-        #expect(!n.contains("anna"))
-        #expect(!n.contains("mail"))
-        #expect(!n.contains("701"))
+    @Test func chatNames() {
+        #expect(name(app: "telegram", .chat("Артём")) == "telegram-чат-Артём")
+        #expect(name(app: "telegram", .chat("Design Team"), .english) == "telegram-chat-with-Design-Team")
+        #expect(name(app: "telegram", .chat(nil)) == "telegram-переписка")
+        #expect(name(app: "telegram", .chat("🎸")) == "telegram-переписка")
     }
 
-    @Test func secretTokenNeverInName() {
-        let n = name(["ключ sk-proj-abc123def456ghi789 проект настройки"])
-        #expect(!n.contains("proj"))
-        #expect(!n.contains("abc123"))
+    @Test func nothingClearFallsBackToDate() {
+        #expect(name(nil).contains(#/safari-\d{4}-\d{2}-\d{2}-\d{4}/#))
+        #expect(name(.title("···")).hasPrefix("safari-20"))
     }
 
-    @Test func amountNeverInName() {
-        let n = name(["Перевод 5 000 ₸ выполнен"])
-        #expect(!n.contains("000"))
-        #expect(n == "safari-перевод-выполнен")
-    }
-
-    @Test func stopWordsOnlyFallsBackToDate() {
-        let n = name(["и в на это", "the of and"])
-        #expect(n.hasPrefix("safari-20"))
-    }
-
-    @Test func headlineWordsComeFirst() {
-        let lines = [
-            OCRLine(text: "мелкий текст внизу", height: 0.01),
-            OCRLine(text: "Ошибка миграции", height: 0.05),
-        ]
-        let n = Namer.baseName(NameInput(appShort: "vscode", lines: lines, date: date, isVideo: false, duration: nil))
-        #expect(n.hasPrefix("vscode-ошибка-миграции"))
+    @Test(arguments: [
+        "Card 4400 4301 2345 6789", "anna@example.com", "+7 701 123 45 67", "sk-proj-abc123def456ghi789", "5 000 ₸",
+    ])
+    func privateDataNeverInName(text: String) {
+        let clean = SubjectFinder.clean("Счёт " + text) ?? ""
+        #expect(!clean.contains { $0.isNumber })
+        #expect(!clean.contains("anna"))
+        #expect(clean.hasPrefix("Счёт"))
     }
 
     @Test func longNameTrimmedAtWordBoundary() {
         let words = ["невероятнодлинноеслово", "ещёоднодлинноеслово", "третьедлинноеслово", "четвёртоедлинное"]
-        let n = name([words.joined(separator: " ")])
+        let n = name(.title(words.joined(separator: " ")))
         #expect(n.count <= Namer.maxLength)
         #expect(!n.hasSuffix("-"))
         for part in n.split(separator: "-").dropFirst() {
@@ -60,13 +47,17 @@ struct NamerTests {
         }
     }
 
+    @Test func longSingleWordIsCut() {
+        #expect(name(.title(String(repeating: "あ", count: 80))).count == Namer.maxLength)
+    }
+
     @Test func missingAppUsesFallback() {
-        let n = name(app: nil, ["Заметка про проект"])
+        let n = name(app: nil, .title("Заметка про проект"))
         #expect(n.hasPrefix("скрин-"))
     }
 
     @Test func videoName() {
-        let n = Namer.baseName(NameInput(appShort: "telegram", lines: [], date: date, isVideo: true, duration: 84))
+        let n = Namer.baseName(NameInput(appShort: "telegram", date: date, isVideo: true, duration: 84))
         #expect(n.hasPrefix("запись-"))
         #expect(n.hasSuffix("-1м24с"))
         #expect(!n.contains("telegram"))

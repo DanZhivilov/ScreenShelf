@@ -65,7 +65,7 @@ import Testing
     // MARK: File names
 
     private func name(app: String?, video: Bool = false, duration: Double? = nil, _ language: AppLanguage) -> String {
-        Namer.baseName(NameInput(appShort: app, lines: [], date: noon, isVideo: video,
+        Namer.baseName(NameInput(appShort: app, date: noon, isVideo: video,
                                  duration: duration, language: language))
     }
 

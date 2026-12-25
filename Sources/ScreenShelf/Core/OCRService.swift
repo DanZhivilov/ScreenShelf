@@ -60,6 +60,11 @@ enum OCRService {
         return await recognize(image, anyLanguage: true, timeout: 4) ?? []
     }
 
+    /// The top of a window at full size: titles are small, and one wrong letter would give another name.
+    static func recognizeHeader(_ image: CGImage) async -> [OCRLine] {
+        await recognize(image, anyLanguage: false, timeout: 10) ?? []
+    }
+
     /// nil means it took too long.
     private static func recognize(_ image: CGImage, anyLanguage: Bool, timeout: TimeInterval) async -> [OCRLine]? {
         await withCheckedContinuation { continuation in
@@ -87,7 +92,7 @@ enum OCRService {
         RecognitionLanguages.configure(request, anyLanguage: anyLanguage)
         request.usesLanguageCorrection = true
         // Small text doesn't affect the name, so skip it for speed.
-        request.minimumTextHeight = 0.008
+        request.minimumTextHeight = image.height < 700 ? 0 : 0.008
         let handler = VNImageRequestHandler(cgImage: image, options: [:])
         do {
             try handler.perform([request])
@@ -98,7 +103,9 @@ enum OCRService {
         let observations = request.results ?? []
         return observations.compactMap { observation in
             guard let candidate = observation.topCandidates(1).first else { return nil }
-            return OCRLine(text: candidate.string, height: Double(observation.boundingBox.height))
+            let box = observation.boundingBox
+            return OCRLine(text: candidate.string,
+                           box: CGRect(x: box.minX, y: 1 - box.maxY, width: box.width, height: box.height))
         }
     }
 }

@@ -130,11 +130,11 @@ import Testing
         #expect(list("zh-Hant-TW", "ja-JP") == ["zh-Hant", "ja-JP", "ru-RU", "en-US"])
     }
 
-    @Test func namesInLanguagesWithoutSpaces() {
-        func words(_ text: String) -> [String] { Namer.keywords(from: [OCRLine(text: text, height: 1)]) }
-        #expect(words("柠檬意大利面食谱").count >= 2)
-        #expect(words("レモンパスタの作り方").count >= 2)
-        #expect(words("레몬 파스타 요리법") == ["레몬", "파스타", "요리법"])
-        #expect(words("Größe der Straßenkarte") == ["größe", "straßenkarte"])
+    @Test(arguments: ["柠檬意大利面食谱", "レモンパスタの作り方", "레몬 파스타 요리법", "Größe der Straßenkarte"])
+    func namesInOtherLanguages(heading: String) {
+        let line = WindowText.Line(text: heading, frame: CGRect(x: 80, y: 80, width: 400, height: 40))
+        let window = WindowText(lines: [line], width: 900, height: 600, showsTop: false)
+        #expect(SubjectFinder.subject(app: "safari", in: window) == .title(heading))
+        #expect(Namer.fileTitle(heading) == heading.replacing(" ", with: "-"))
     }
 }

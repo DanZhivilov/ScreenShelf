@@ -22,6 +22,13 @@ enum Patterns {
         secretPrefix, email, url, domain, amount, digitRun, longToken,
     ]
 
+    /// For titles, where long words and file names are normal: a token has digits in it.
+    private static let mixedToken = make(#"(?=[A-Z_\-]*\d)[A-Z0-9_\-]{16,}"#)
+
+    static func scrubbedTitle(_ text: String) -> String {
+        [secretPrefix, email, url, amount, digitRun, mixedToken].reduce(text) { removing($1, from: $0) }
+    }
+
     static func contains(_ regex: NSRegularExpression, in text: String) -> Bool {
         regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
     }
