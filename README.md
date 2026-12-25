@@ -152,14 +152,12 @@ Found a vulnerability? See [SECURITY.md](SECURITY.md).
 
 ### Under the hood
 
-```mermaid
-flowchart LR
-    A[New screenshot] --> B[Folder event]
-    B --> C[Read text<br>on device]
-    C --> D[Filter out<br>private data]
-    D --> E[Rename file]
-    E --> F[Shelf and<br>History]
-```
+<p align="center">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="docs/images/how-it-works-dark.svg">
+<img src="docs/images/how-it-works-light.svg" width="640" alt="Six steps: new screenshot, folder event, read text on device, filter out private data, rename the file, shelf and History">
+</picture>
+</p>
 
 - [`InboxWatcher`](Sources/ScreenShelf/Core/InboxWatcher.swift) reacts to file system events and tells macOS screenshots from other files, in any system language.
 - [`OCRService`](Sources/ScreenShelf/Core/OCRService.swift) reads the text with Vision.
