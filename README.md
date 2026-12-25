@@ -28,9 +28,9 @@ Remember one word from the screenshot? Type it, and there it is.
 
 ## Private info hidden in one click
 
-Blur phones, card numbers, emails, amounts and tokens before you share. Detection is automatic and can miss something, so take a look before you send.
+Cover phones, card numbers, emails, amounts and tokens before you share. Nothing of the text is left underneath. Detection is automatic and can miss something, so take a look before you send.
 
-<p align="center"><img src="docs/images/hide.gif" width="720" alt="One click on Hide Private Info blurs a customer phone number"></p>
+<p align="center"><img src="docs/images/hide.gif" width="720" alt="One click on Hide Private Info covers a customer phone number with a mosaic"></p>
 
 ## Install
 
@@ -103,9 +103,9 @@ A short welcome then helps you take the first screenshot. Only new screenshots a
 </tr>
 </table>
 
-<img src="docs/images/editor.png" alt="Editor with labeled tools and a customer phone number blurred">
+<img src="docs/images/editor.png" alt="Editor with labeled tools and a customer phone number covered with a mosaic">
 
-<p align="center"><b>Editor.</b> The phone number was found and blurred automatically.</p>
+<p align="center"><b>Editor.</b> The phone number was found and covered automatically.</p>
 
 ## Shortcuts
 
@@ -125,6 +125,7 @@ A short welcome then helps you take the first screenshot. Only new screenshots a
 - **Your screenshots stay on your Mac.** Text recognition and translation run on the device with Apple frameworks.
 - **No account, analytics or ads.**
 - **One network request:** ScreenShelf asks GitHub for the latest version once a day. You can turn this off in Settings. Updates are downloaded from GitHub only when you choose to install them.
+- **Feedback is up to you.** ScreenShelf only opens Telegram or GitHub with your text filled in, plus the app and macOS versions. You press Send yourself.
 - **Private data stays out of file names.** Card numbers, phones, emails, amounts and tokens are filtered out. Detection is automatic and can miss something, so check before you share.
 - **Updates are verified.** An update is installed only if it's signed with the same certificate as your current version.
 - **No third-party code.** Only Apple frameworks.
@@ -141,7 +142,7 @@ Found a vulnerability? See [SECURITY.md](SECURITY.md).
 | Translation | Translation, NaturalLanguage |
 | Images, video and PDF | Core Image, Core Graphics, ImageIO, AVFoundation, PDFKit |
 | Update signature check | Security |
-| Tests | Swift Testing, 96 tests |
+| Tests | Swift Testing, 100 tests |
 
 ### Under the hood
 
@@ -186,7 +187,7 @@ Quit ScreenShelf from the menu bar and move it from Applications to the Trash. Y
 You need the Command Line Tools (`xcode-select --install`), not the full Xcode.
 
 ```bash
-git clone https://github.com/DanZhivilov/ScreenShelf.git
+git clone --depth 1 https://github.com/DanZhivilov/ScreenShelf.git
 cd ScreenShelf
 swift test
 bash build.sh --run
@@ -194,7 +195,7 @@ bash build.sh --run
 
 ## Feedback
 
-Found a bug or have an idea? [Open an issue](https://github.com/DanZhivilov/ScreenShelf/issues/new/choose). Please hide anything private in screenshots you attach.
+Found a bug or have an idea? Open ScreenShelf **Settings → Feedback**, or [open an issue](https://github.com/DanZhivilov/ScreenShelf/issues/new/choose). Please hide anything private in screenshots you attach.
 
 Questions are welcome in Telegram: [@DanZhivilov](https://t.me/DanZhivilov). English or Russian, both are fine.
 
