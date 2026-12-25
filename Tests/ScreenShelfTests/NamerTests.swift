@@ -18,8 +18,8 @@ struct NamerTests {
     }
 
     @Test func emailAndPhoneNeverInName() {
-        let n = name(["Контакт daniil@mail.kz телефон +7 701 123 45 67 менеджер"])
-        #expect(!n.contains("daniil"))
+        let n = name(["Контакт anna@example.com телефон +7 701 123 45 67 менеджер"])
+        #expect(!n.contains("anna"))
         #expect(!n.contains("mail"))
         #expect(!n.contains("701"))
     }

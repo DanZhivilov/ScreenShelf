@@ -1,10 +1,8 @@
 <div align="center">
 
-<img src="ScreenShelf-icon.png" width="128" alt="ScreenShelf icon">
+<img src="docs/images/cover.png" width="100%" alt="ScreenShelf. Your Mac screenshots, already named. The shelf shows five recent screenshots with readable names.">
 
 # ScreenShelf
-
-### Your Mac screenshots, already named.
 
 A menu bar app that names your screenshots, keeps them at hand and finds them by the words inside.<br>
 Free and open source. Everything stays on your Mac.
@@ -14,7 +12,7 @@ Free and open source. Everything stays on your Mac.
 ![Apple silicon](https://img.shields.io/badge/Apple%20silicon-M1%20or%20later-1e1704)
 [![MIT license](https://img.shields.io/badge/license-MIT-1e1704)](LICENSE)
 
-**[Install](#install)** &nbsp;&nbsp; [How it works](#how-it-works) &nbsp;&nbsp; [Features](#features) &nbsp;&nbsp; [Privacy](#privacy-and-security) &nbsp;&nbsp; [FAQ](#faq) &nbsp;&nbsp; [Telegram](https://t.me/DanZhivilov)
+**[Install](#install)** &nbsp;&nbsp; [How it works](#how-it-works) &nbsp;&nbsp; [Features](#features) &nbsp;&nbsp; [Privacy](#privacy-and-security) &nbsp;&nbsp; [Tech stack](#tech-stack) &nbsp;&nbsp; [My role](#my-role) &nbsp;&nbsp; [FAQ](#faq)
 
 <br>
 
@@ -98,9 +96,24 @@ On first launch, keep your current screenshots folder or pick another one, and a
 
 ### A closer look
 
-| History | Editor |
-|---|---|
-| ![History window with a grid of named screenshots](docs/images/history.png) | ![Editor with a customer phone number hidden](docs/images/editor.png) |
+<img src="docs/images/history.png" alt="History window with a grid of twelve named screenshots, filters and search">
+
+<p align="center"><b>History.</b> Every recent screenshot in one grid, with filters and search.</p>
+
+<table>
+<tr>
+<td width="50%"><img src="docs/images/shelf.png" alt="The shelf in the bottom right corner of the screen with five named screenshots"></td>
+<td width="50%"><img src="docs/images/settings.png" alt="Settings window with shelf color, transparency and auto-hide time"></td>
+</tr>
+<tr>
+<td valign="top"><b>Shelf.</b> Appears in the corner after each screenshot, then hides itself.</td>
+<td valign="top"><b>Settings.</b> Choose the shelf color, transparency and how long it stays.</td>
+</tr>
+</table>
+
+<img src="docs/images/editor.png" alt="Editor with a customer phone number blurred and the blur controls open">
+
+<p align="center"><b>Editor.</b> The phone number was found and blurred automatically.</p>
 
 ## Shortcuts
 
@@ -125,6 +138,40 @@ On first launch, keep your current screenshots folder or pick another one, and a
 
 Found a vulnerability? See [SECURITY.md](SECURITY.md).
 
+## Tech stack
+
+| Area | Built with |
+|---|---|
+| Language | Swift, Swift Package Manager |
+| Interface | SwiftUI and AppKit, Liquid Glass |
+| Text recognition | Vision |
+| Translation | Translation, NaturalLanguage |
+| Images, video and PDF | Core Image, Core Graphics, ImageIO, AVFoundation, PDFKit |
+| Update signature check | Security |
+| Tests | Swift Testing, 53 tests |
+
+### Under the hood
+
+```mermaid
+flowchart LR
+    A[New screenshot] --> B[Folder event]
+    B --> C[Read text<br>on device]
+    C --> D[Filter out<br>private data]
+    D --> E[Rename file]
+    E --> F[Shelf and<br>History]
+```
+
+- [`InboxWatcher`](Sources/ScreenShelf/Core/InboxWatcher.swift) reacts to file system events and tells macOS screenshots from other files, in any system language.
+- [`OCRService`](Sources/ScreenShelf/Core/OCRService.swift) reads the text with Vision.
+- [`Namer`](Sources/ScreenShelf/Core/Namer.swift) builds a short name from the app and the text, without private data.
+- [`Updater`](Sources/ScreenShelf/Core/Updater.swift) checks the signature before it installs an update.
+
+## My role
+
+I made ScreenShelf on my own: the idea, design, development and releases.
+
+I built it with the help of Claude Code. The product decisions are mine.
+
 ## FAQ
 
 **Why does macOS warn me when I install manually?**
@@ -132,9 +179,6 @@ The app is signed, but not notarized by Apple yet. The Terminal installer checks
 
 **Where are my screenshots?**
 In the same folder where macOS saves them. To change it, open ScreenShelf Settings → General → Choose Folder, or press <kbd>⌘</kbd><kbd>⇧</kbd><kbd>5</kbd> → Options → Save to. ScreenShelf follows the change right away.
-
-**Does it work if my Mac isn't in English?**
-Yes. Screenshots are recognized in any macOS language, and text is read in more than 20 languages. The app itself is in English and Russian.
 
 **Can I get the original name back?**
 Yes. Right-click the screenshot → Restore Original Name.
@@ -153,8 +197,6 @@ swift test
 bash build.sh --run
 ```
 
-ScreenShelf is a Swift package built with SwiftUI, AppKit and Vision.
-
 ## Feedback
 
 Found a bug or have an idea? [Open an issue](https://github.com/DanZhivilov/ScreenShelf/issues/new/choose). Please hide anything private in screenshots you attach.
@@ -166,3 +208,13 @@ If ScreenShelf saves you time, a star helps other people find it.
 ## License
 
 [MIT](LICENSE)
+
+---
+
+<div align="center">
+
+Made by **Daniil Zhivilov**
+
+[Portfolio](https://danzhivilov.vercel.app) &nbsp;&nbsp; [GitHub](https://github.com/DanZhivilov) &nbsp;&nbsp; [Telegram](https://t.me/DanZhivilov)
+
+</div>
