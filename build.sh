@@ -2,7 +2,7 @@
 # Builds and installs ScreenShelf without Xcode.
 #   ./build.sh        — build and install to Applications
 #   ./build.sh --run  — build, install and relaunch
-#   ./build.sh --release — package dist/ScreenShelf.zip
+#   ./build.sh --release — package dist/ScreenShelf.dmg and dist/ScreenShelf.zip
 set -euo pipefail
 cd "$(dirname "$0")"
 PROJECT="$(pwd)"
@@ -67,6 +67,8 @@ if [ "${1:-}" = "--release" ]; then
     cp "Support/How to install.txt" "$STAGE/"
     ditto -c -k --keepParent "$STAGE" dist/ScreenShelf.zip
     rm -rf "$STAGE"
+    # The DMG is for people. The zip stays: install.sh and the updater download it by name.
+    bash Support/dmg/make-dmg.sh "$APP" dist/ScreenShelf.dmg
     echo "✓ Done: $PROJECT/dist/ScreenShelf.zip"
     exit 0
 fi
