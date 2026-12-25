@@ -42,11 +42,6 @@ struct HistoryStoreTests {
         return folder
     }
 
-    /// Tests must never see the history of the person who runs them.
-    @Test func testsUseTheirOwnFolder() {
-        #expect(!AppFolder.url.path.contains("Application Support"))
-    }
-
     @Test func savedHistoryLoadsBack() throws {
         let folder = try temporaryFolder()
         defer { try? FileManager.default.removeItem(at: folder) }

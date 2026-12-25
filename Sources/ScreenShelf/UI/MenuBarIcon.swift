@@ -64,5 +64,7 @@ struct MenuBarLabel: View {
         Image(nsImage: MenuBarIcon.image(
             dot: state.showNewDot && state.hasNewScreens, language: state.language
         ))
+        // Next to the installed app they would look the same.
+        if AppProfile.testFolder != nil { Text(verbatim: "Test") }
     }
 }

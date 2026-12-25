@@ -170,7 +170,7 @@ final class AppState {
     var shakeToShow: Bool = UserDefaults.standard.bool(forKey: "shakeToShow") {
         didSet {
             UserDefaults.standard.set(shakeToShow, forKey: "shakeToShow")
-            ShakeDetector.shared.setEnabled(shakeToShow)
+            ShakeDetector.shared.setEnabled(shakeToShow && AppProfile.isReal)
         }
     }
     /// Put every new screenshot on the clipboard right away.
@@ -309,10 +309,10 @@ final class AppState {
         OCRService.warmUpIfNeeded()
         registerHotKey()
         ShakeDetector.shared.onShake = { AppState.shared.shelf.show() }
-        ShakeDetector.shared.setEnabled(shakeToShow)
+        ShakeDetector.shared.setEnabled(shakeToShow && AppProfile.isReal)
         startUpdateChecks()
         observeFolderChanges()
-        if UserDefaults.standard.bool(forKey: Self.welcomeKey) {
+        if UserDefaults.standard.bool(forKey: Self.welcomeKey) || !AppProfile.isReal {
             startWatching()
         } else {
             showWelcome()
@@ -345,7 +345,7 @@ final class AppState {
     func startUpdateChecks() {
         updateScheduler?.invalidate()
         updateScheduler = nil
-        guard !isDeveloperBuild, checkUpdates else { return }
+        guard !isDeveloperBuild, AppProfile.isReal, checkUpdates else { return }
 
         Task { await checkForUpdates() }
 
@@ -532,7 +532,7 @@ final class AppState {
     func startWatching() {
         let settings = ScreencaptureSettings.current()
         captureSettings = settings
-        watchedFolder = settings.screenshots
+        watchedFolder = AppProfile.testScreenshots ?? settings.screenshots
         DebugLog.write("watch folders: \(settings.folders.map(\.path)), files: \(settings.savesFiles)")
 
         if queue == nil {
@@ -566,7 +566,7 @@ final class AppState {
                 let path = url.standardizedFileURL.path
                 return self?.history.contains { $0.currentURL.standardizedFileURL.path == path } ?? false
             },
-            onNewFiles: { [weak self] urls in self?.enqueue(urls) },
+            onNewFiles: { [weak self] urls in self?.enqueue(AppProfile.copiesForTesting(of: urls)) },
             onMissing: { [weak self] in self?.refreshFolder(force: true) }
         )
     }
@@ -1603,6 +1603,7 @@ final class AppState {
     }
 
     func setLaunchAtLogin(_ on: Bool) {
+        guard AppProfile.isReal else { return }
         do {
             if on {
                 try SMAppService.mainApp.register()
@@ -1618,6 +1619,8 @@ final class AppState {
     }
 
     func registerHotKey() {
+        // Shortcuts belong to the installed app.
+        guard AppProfile.isReal else { return }
         hotKey = nil
         hotKey = HotKey(keyCode: hotKeyPreset.keyCode, modifiers: hotKeyPreset.modifiers) { [weak self] in
             self?.shelf.toggle()
@@ -1631,7 +1634,7 @@ final class AppState {
     func registerCopyHotKey() {
         copyHotKey = nil
         copyHotKeyError = nil
-        guard copyLastHotKeyOn else { return }
+        guard copyLastHotKeyOn, AppProfile.isReal else { return }
         copyHotKey = HotKey(
             id: 2,
             keyCode: HotKeyCombo.cKey,

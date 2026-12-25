@@ -57,7 +57,7 @@ struct NamerTests {
     }
 
     @Test func videoName() {
-        let n = Namer.baseName(NameInput(appShort: "telegram", date: date, isVideo: true, duration: 84))
+        let n = Namer.baseName(NameInput(appShort: "telegram", date: date, isVideo: true, duration: 84, language: .russian))
         #expect(n.hasPrefix("запись-"))
         #expect(n.hasSuffix("-1м24с"))
         #expect(!n.contains("telegram"))

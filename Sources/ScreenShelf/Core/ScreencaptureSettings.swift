@@ -48,7 +48,7 @@ struct ScreencaptureSettings: Equatable, Sendable {
 
     /// Makes macOS save screenshots and recordings to this folder.
     static func save(to folder: URL) {
-        guard let defaults = UserDefaults(suiteName: domain) else { return }
+        guard AppProfile.isReal, let defaults = UserDefaults(suiteName: domain) else { return }
         let path = (folder.path as NSString).abbreviatingWithTildeInPath
         for key in ["location", "location-screenshot", "location-screenrecording"] {
             defaults.set(path, forKey: key)
@@ -58,7 +58,7 @@ struct ScreencaptureSettings: Equatable, Sendable {
 
     /// Makes macOS save screenshots as files again instead of sending them to the clipboard.
     static func saveAsFiles() {
-        guard let defaults = UserDefaults(suiteName: domain) else { return }
+        guard AppProfile.isReal, let defaults = UserDefaults(suiteName: domain) else { return }
         for key in ["target", "target-screenshot"] {
             defaults.set("file", forKey: key)
         }
