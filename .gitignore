@@ -13,3 +13,23 @@ _patches/
 *.pem
 *.key
 .env.*
+
+# Local only: notes, promo, Claude settings and maintainer scripts
+CLAUDE.md
+CLAUDE.local.md
+.claude/
+SPEC.md
+START.md
+promo/
+ScreenShelf-promo/
+*.mp4
+*.mov
+*.mp3
+*.wav
+*.patch
+*.diff
+/diag.sh
+/fix-author.sh
+/publish.sh
+/release.sh
+/setup-signing.sh
