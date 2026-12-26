@@ -2,7 +2,8 @@
 
 ## 2.14.2
 
-- Fixed: the original of a blurred or edited screenshot stayed on the Mac after the screenshot was deleted. Now it is erased when ScreenShelf quits or within about a day, also for screenshots deleted in Finder. Undo works for a day.
+- Fixed: the original of a blurred or edited screenshot stayed on the Mac after the screenshot was deleted. Now it is erased when ScreenShelf quits or within about a day, also for screenshots deleted in Finder.
+- A deleted screenshot can be restored for a day, together with its original, until you quit ScreenShelf.
 - Settings → Screenshots shows originals whose screenshot can’t be found and lets you delete them.
 - Fixed: an update on an almost full disk could break the app. The new version is now checked before it replaces the old one, in the app and in install.sh.
 - Fixed: old screenshots moved to the folder were renamed. Only new ones are now.
