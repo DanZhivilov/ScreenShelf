@@ -11,10 +11,22 @@ REPO="DanZhivilov/ScreenShelf"
 REQUIREMENT='=identifier "com.daniil.screenshelf" and certificate leaf = H"66850A76B82AE6F03E593B38D079F2FA03E3A542"'
 
 fail() { echo "✗ $*" >&2; exit 1; }
+no_space() { fail "There isn't enough disk space. Nothing was installed. Free up some space and try again."; }
+
+# ditto that notices a full disk: by itself it prints an error but still reports success.
+copy() {
+    local errors
+    errors="$(ditto "$@" 2>&1)" || { [[ "$errors" != *"No space left"* ]] || return 2; return 1; }
+    [[ "$errors" != *"No space left"* ]] || return 2
+}
+
+is_genuine() {
+    [ -x "$1/Contents/MacOS/ScreenShelf" ] && codesign --verify --deep --strict -R "$REQUIREMENT" "$1" 2>/dev/null
+}
 
 # Everything lives in a function, so a half-downloaded script does nothing.
 main() {
-    local version tmp app dest_dir dest
+    local version tmp app dest_dir dest status
 
     echo "▸ Checking your Mac..."
     [ "$(uname -s)" = "Darwin" ] || fail "ScreenShelf runs on macOS only."
@@ -28,14 +40,18 @@ main() {
 
     echo "▸ Downloading the latest version..."
     curl -fsSL --proto '=https' --proto-redir '=https' \
-        "https://github.com/$REPO/releases/latest/download/ScreenShelf.zip" -o "$tmp/ScreenShelf.zip" \
-        || fail "Download failed. Check your connection and try again."
-    ditto -x -k "$tmp/ScreenShelf.zip" "$tmp/unpacked" || fail "The archive is damaged. Try again."
+        "https://github.com/$REPO/releases/latest/download/ScreenShelf.zip" -o "$tmp/ScreenShelf.zip" && status=0 || status=$?
+    # 23: curl couldn't write the file.
+    [ "$status" != 23 ] || no_space
+    [ "$status" = 0 ] || fail "Download failed. Check your connection and try again."
+    copy -x -k "$tmp/ScreenShelf.zip" "$tmp/unpacked" && status=0 || status=$?
+    [ "$status" != 2 ] || no_space
+    [ "$status" = 0 ] || fail "The archive is damaged. Try again."
     app="$(find "$tmp/unpacked" -maxdepth 3 -name ScreenShelf.app -type d | head -1)"
     [ -n "$app" ] || fail "The archive doesn't contain ScreenShelf."
 
     echo "▸ Verifying the signature..."
-    codesign --verify --deep --strict -R "$REQUIREMENT" "$app" 2>/dev/null \
+    is_genuine "$app" \
         || fail "The signature doesn't match, so nothing was installed. Please report this: https://github.com/$REPO/security"
 
     if [ -w /Applications ]; then dest_dir="/Applications"; else dest_dir="$HOME/Applications"; mkdir -p "$dest_dir"; fi
@@ -48,11 +64,21 @@ main() {
     fi
 
     echo "▸ Installing to $dest_dir..."
-    rm -rf "$dest.new"
-    ditto "$app" "$dest.new"
+    # The installed version stays until the new copy is complete and checked.
+    rm -rf "$dest.new" "$dest.old"
+    copy "$app" "$dest.new" && status=0 || status=$?
+    if [ "$status" != 0 ] || ! is_genuine "$dest.new"; then
+        rm -rf "$dest.new"
+        [ "$status" != 2 ] || no_space
+        fail "Couldn't copy ScreenShelf to $dest_dir. Nothing was installed."
+    fi
     pkill -x ScreenShelf 2>/dev/null || true
-    rm -rf "$dest"
-    mv "$dest.new" "$dest"
+    [ ! -e "$dest" ] || mv "$dest" "$dest.old"
+    if ! mv "$dest.new" "$dest"; then
+        [ ! -e "$dest.old" ] || mv "$dest.old" "$dest"
+        fail "Couldn't replace ScreenShelf in $dest_dir. The old version is still there."
+    fi
+    rm -rf "$dest.old"
     # The signature was checked above, so the "unverified developer" prompt can be skipped.
     xattr -dr com.apple.quarantine "$dest" 2>/dev/null || true
 

@@ -19,7 +19,7 @@ enum Updater {
     }
 
     enum UpdateError: PhraseError {
-        case translocated, notWritable, download, unpack, noApp, wrongApp, badSignature
+        case translocated, notWritable, download, noSpace, unpack, noApp, wrongApp, badSignature, copy
 
         var phrase: Phrase {
             switch self {
@@ -29,6 +29,10 @@ enum Updater {
                                              "ScreenShelf can’t write to its folder. Move it to Applications.")
             case .download: return Phrase("Не удалось скачать обновление. Проверь интернет и попробуй ещё раз.",
                                           "Couldn’t download the update. Check your connection and try again.")
+            case .noSpace: return Phrase("На диске не хватает места для обновления. Освободи немного и попробуй ещё раз.",
+                                         "There isn’t enough disk space for the update. Free up some space and try again.")
+            case .copy: return Phrase("Не удалось записать новую версию. Попробуй ещё раз.",
+                                      "Couldn’t write the new version. Try again.")
             case .unpack: return Phrase("Архив обновления повреждён. Попробуй ещё раз позже.",
                                         "The update archive is damaged. Try again later.")
             case .noApp: return Phrase("В архиве обновления нет приложения.",
@@ -98,12 +102,13 @@ enum Updater {
 
     /// A new version that is downloaded and verified.
     struct Prepared: Sendable {
-        let newApp: URL
+        /// A complete copy next to the current app. It only has to be renamed.
+        let staged: URL
         let currentApp: URL
         let work: URL
     }
 
-    /// Downloads the new version and verifies it. Nothing is replaced yet.
+    /// Downloads the new version, verifies it and puts it next to the current one. Nothing is replaced yet.
     static func prepare(_ update: AvailableUpdate) async throws -> Prepared {
         let fm = FileManager.default
         let currentApp = Bundle.main.bundleURL
@@ -123,7 +128,7 @@ enum Updater {
         } catch let error as UpdateError {
             throw error
         } catch {
-            throw UpdateError.download
+            throw isNoSpace(error) ? UpdateError.noSpace : UpdateError.download
         }
 
         let work = fm.temporaryDirectory.appendingPathComponent("ScreenShelfUpdate-\(UUID().uuidString)")
@@ -132,9 +137,7 @@ enum Updater {
             let zip = work.appendingPathComponent(assetName)
             try fm.moveItem(at: downloaded, to: zip)
 
-            guard run("/usr/bin/ditto", ["-x", "-k", zip.path, work.appendingPathComponent("unpacked").path]) == 0 else {
-                throw UpdateError.unpack
-            }
+            try unpack(zip, to: work.appendingPathComponent("unpacked"))
             guard let newApp = findApp(in: work.appendingPathComponent("unpacked")) else { throw UpdateError.noApp }
 
             // Is this really ScreenShelf, and really newer?
@@ -146,49 +149,92 @@ enum Updater {
             // Is it signed with the same certificate as the current version?
             guard signatureIsTrusted(newApp) else { throw UpdateError.badSignature }
 
-            return Prepared(newApp: newApp, currentApp: currentApp, work: work)
+            return Prepared(staged: try stage(newApp, nextTo: currentApp), currentApp: currentApp, work: work)
         } catch {
             try? fm.removeItem(at: work)
-            throw error
+            throw isNoSpace(error) ? UpdateError.noSpace : error
         }
     }
 
     /// The user changed their mind.
     static func discard(_ prepared: Prepared) {
+        try? FileManager.default.removeItem(at: prepared.staged)
         try? FileManager.default.removeItem(at: prepared.work)
     }
 
-    /// Hands the swap to a small script that waits for the app to quit, replaces it and opens it again.
-    /// The old version is removed only once the new one is in place, and comes back if anything goes wrong.
+    /// Hands the swap to a small script that waits for the app to quit, renames the two versions and opens
+    /// the new one. The old version is removed only once the new one is in place, and comes back if anything goes wrong.
     /// After a successful return the app must quit.
-    static func startSwap(_ prepared: Prepared) throws {
+    @discardableResult
+    static func startSwap(_ prepared: Prepared, after pid: Int32 = ProcessInfo.processInfo.processIdentifier,
+                          open: String = "/usr/bin/open") throws -> Process {
         let script = """
-        new="$0"; dst="$1"; work="$2"; pid="$3"
+        new="$0"; dst="$1"; work="$2"; pid="$3"; open="$4"
         i=0
         while /bin/kill -0 "$pid" 2>/dev/null && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
-        rm -rf "$dst.new" "$dst.old"
-        if /usr/bin/ditto "$new" "$dst.new" && mv "$dst" "$dst.old" && mv "$dst.new" "$dst"; then
+        rm -rf "$dst.old"
+        if [ -x "$new/Contents/MacOS/ScreenShelf" ] && mv "$dst" "$dst.old" && mv "$new" "$dst"; then
             rm -rf "$dst.old"
         else
             [ -d "$dst" ] || mv "$dst.old" "$dst"
-            rm -rf "$dst.new"
+            rm -rf "$new"
         fi
         /usr/bin/xattr -dr com.apple.quarantine "$dst" 2>/dev/null
-        /usr/bin/open "$dst"
+        "$open" "$dst"
         rm -rf "$work"
         """
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
         process.arguments = [
             "-c", script,
-            prepared.newApp.path, prepared.currentApp.path, prepared.work.path,
-            String(ProcessInfo.processInfo.processIdentifier)
+            prepared.staged.path, prepared.currentApp.path, prepared.work.path, String(pid), open
         ]
         do {
             try process.run()
         } catch {
             discard(prepared)
             throw error
+        }
+        return process
+    }
+
+    // MARK: Copying
+
+    static func unpack(_ zip: URL, to folder: URL) throws {
+        let result = run("/usr/bin/ditto", ["-x", "-k", zip.path, folder.path])
+        // On a full disk ditto reports success, and only its messages tell what happened.
+        if result.errors.contains("No space left on device") { throw UpdateError.noSpace }
+        guard result.status == 0 else { throw UpdateError.unpack }
+    }
+
+    /// Puts a copy of the new version next to the current one and checks it there. The disk may fill up
+    /// while copying, so this happens while the current version still works and can show an error.
+    static func stage(_ newApp: URL, nextTo currentApp: URL) throws -> URL {
+        let fm = FileManager.default
+        let staged = URL(fileURLWithPath: currentApp.path + ".new")
+        do {
+            if fm.fileExists(atPath: staged.path) { try fm.removeItem(at: staged) }
+            try fm.copyItem(at: newApp, to: staged)
+            guard hasExecutable(staged), signatureIsTrusted(staged, like: currentApp) else { throw UpdateError.copy }
+            return staged
+        } catch {
+            try? fm.removeItem(at: staged)
+            throw isNoSpace(error) ? UpdateError.noSpace : UpdateError.copy
+        }
+    }
+
+    private static func hasExecutable(_ app: URL) -> Bool {
+        let contents = app.appendingPathComponent("Contents")
+        guard let info = NSDictionary(contentsOf: contents.appendingPathComponent("Info.plist")),
+              let name = info["CFBundleExecutable"] as? String else { return false }
+        return FileManager.default.isExecutableFile(atPath: contents.appendingPathComponent("MacOS/\(name)").path)
+    }
+
+    static func isNoSpace(_ error: Error) -> Bool {
+        let error = error as NSError
+        switch (error.domain, error.code) {
+        case (NSCocoaErrorDomain, NSFileWriteOutOfSpaceError), (NSPOSIXErrorDomain, Int(ENOSPC)): return true
+        default: return (error.userInfo[NSUnderlyingErrorKey] as? Error).map(isNoSpace) ?? false
         }
     }
 
@@ -197,14 +243,14 @@ enum Updater {
     /// The new version must be signed with the same certificate as the current one.
     /// If the current one has no certificate (ad-hoc, versions before permanent signing),
     /// only check that the signature is intact and the files aren't damaged.
-    static func signatureIsTrusted(_ app: URL) -> Bool {
+    static func signatureIsTrusted(_ app: URL, like currentApp: URL = Bundle.main.bundleURL) -> Bool {
         var newCode: SecStaticCode?
         guard SecStaticCodeCreateWithPath(app as CFURL, [], &newCode) == errSecSuccess,
               let newCode else { return false }
 
         var requirement: SecRequirement?
         var current: SecStaticCode?
-        if SecStaticCodeCreateWithPath(Bundle.main.bundleURL as CFURL, [], &current) == errSecSuccess,
+        if SecStaticCodeCreateWithPath(currentApp as CFURL, [], &current) == errSecSuccess,
            let current, hasCertificate(current) {
             guard SecCodeCopyDesignatedRequirement(current, [], &requirement) == errSecSuccess,
                   requirement != nil else { return false }
@@ -233,19 +279,19 @@ enum Updater {
         return nil
     }
 
-    @discardableResult
-    private static func run(_ executable: String, _ arguments: [String]) -> Int32 {
-        let process = Process()
+    private static func run(_ executable: String, _ arguments: [String]) -> (status: Int32, errors: String) {
+        let process = Process(), errors = Pipe()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
         process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
+        process.standardError = errors
         do {
             try process.run()
         } catch {
-            return -1
+            return (-1, "")
         }
+        let text = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         process.waitUntilExit()
-        return process.terminationStatus
+        return (process.terminationStatus, text)
     }
 }
