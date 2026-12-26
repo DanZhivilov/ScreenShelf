@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.14.2
+
+- Fixed: the original of a blurred or edited screenshot stayed on the Mac after the screenshot was deleted. Now it is erased when ScreenShelf quits or within about a day, also for screenshots deleted in Finder. Undo works for a day.
+- Settings → Screenshots shows originals whose screenshot can’t be found and lets you delete them.
+- Fixed: an update on an almost full disk could break the app. The new version is now checked before it replaces the old one, in the app and in install.sh.
+- Fixed: old screenshots moved to the folder were renamed. Only new ones are now.
+- Fixed: Hide Private Info missed amounts in pounds and many other currencies.
+- Fixed: Hide Private Info in Finder Services hung on eight or more pictures and skipped everything after the tenth. Now it handles any number, and one damaged file doesn’t stop the rest.
+- Fixed: Hide Private Info on the shelf changed only one screenshot when several were selected. Now it hides them all and says how many were hidden, had nothing private or failed.
+- Fixed: a long message in Feedback made a link that didn’t open. There is a limit of 500 characters and a counter. A longer text is never cut: the counter shows how much is too much.
+- Updates are checked once a day, not at every launch.
+- Screenshots of Telegram are named after what is open: a profile, chat, group, channel or settings, also when only a part of the window is captured. Names of other people in the list of chats are never used.
+- Screenshots of profiles in other messengers are named after the person or group.
+- README explains how to uninstall ScreenShelf completely.
+
 ## 2.14.1
 
 - Fixed: markup added in another app, like Preview, was lost after Hide Private Info or another edit in ScreenShelf. The new version of the file is now the base for your edits.
