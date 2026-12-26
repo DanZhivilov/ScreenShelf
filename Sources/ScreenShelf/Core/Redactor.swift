@@ -9,8 +9,16 @@ import Vision
 enum Redactor {
     enum Failure: Error { case read, render }
 
-    /// Hides private info and writes the result over the screenshot. Returns the number of hidden areas.
-    static func apply(itemID: UUID, url: URL) async throws -> Int {
+    enum Outcome: Equatable, Sendable {
+        /// The number of areas hidden now.
+        case hidden(Int)
+        /// All private info was hidden before.
+        case alreadyHidden
+        case nothingPrivate
+    }
+
+    /// Hides private info and writes the result over the screenshot.
+    static func apply(itemID: UUID, url: URL) async throws -> Outcome {
         // Already edited: work with the original and add to its previous edits (as the editor does).
         // Changed by another app since then: work with the file as it is now.
         guard let source = EditBackup.source(itemID, url) else { throw Failure.read }
@@ -26,10 +34,11 @@ enum Redactor {
             if case let .blur(rect, _, _) = annotation.shape { return rect.standardized }
             return nil
         }
-        let fresh = try await sensitiveRects(in: forOCR, pixelSize: size).filter { rect in
+        let found = try await sensitiveRects(in: forOCR, pixelSize: size)
+        let fresh = found.filter { rect in
             !existing.contains { $0.contains(CGPoint(x: rect.midX, y: rect.midY)) }
         }
-        guard !fresh.isEmpty else { return 0 }
+        guard !fresh.isEmpty else { return found.isEmpty ? .nothingPrivate : .alreadyHidden }
 
         // The same image "unit" as in the editor, so blurs look identical.
         let dpi = (loaded.properties[kCGImagePropertyDPIWidth] as? NSNumber)?.doubleValue ?? 72
@@ -43,7 +52,7 @@ enum Redactor {
         else { throw Failure.render }
         try EditBackup.save(image, document: document, id: itemID, over: url,
                             source: source, properties: loaded.properties)
-        return fresh.count
+        return .hidden(fresh.count)
     }
 
     /// Areas with private data, in pixels of an image of pixelSize (origin at the top left).

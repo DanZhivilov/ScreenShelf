@@ -233,7 +233,10 @@ struct ShelfCard: View {
             if !item.isVideo {
                 Button(tr("Поверх всех окон", "Keep on Top")) { FloatingShotController.shared.show(item.currentURL) }
                 Button(tr("Пипетка цвета", "Color Picker")) { FloatingShotController.shared.show(item.currentURL, pickColor: true) }
-                Button(tr("Скрыть личное", "Hide Private Info")) { state.redactPrivate(item) }
+                let count = state.redactTargets(for: item).count
+                Button(count > 1 ? tr("Скрыть личное: \(count)", "Hide Private Info in \(count)") : tr("Скрыть личное", "Hide Private Info")) {
+                    state.redactPrivate(item)
+                }
                 Button(tr("Скопировать текст", "Copy Text")) { state.copyText(item) }
                 Button(tr("Перевести текст", "Translate Text")) { state.translateText(item) }
                 Button(tr("Открыть ссылку или QR-код…", "Open Link or QR Code…")) { state.findLinks(item) }

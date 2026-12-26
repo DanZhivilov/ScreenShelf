@@ -1,0 +1,58 @@
+import Foundation
+
+/// What came out of "Hide Private Info" for one or many screenshots.
+struct RedactResult {
+    private(set) var hidden: [HistoryItem] = []
+    private(set) var alreadyHidden: [HistoryItem] = []
+    private(set) var nothingPrivate: [HistoryItem] = []
+    private(set) var failed: [HistoryItem] = []
+    private(set) var places = 0
+
+    var total: Int { hidden.count + alreadyHidden.count + nothingPrivate.count + failed.count }
+
+    /// nil: it didn't work. A file that comes twice is counted once, and "hidden" stays "hidden".
+    mutating func add(_ outcome: Redactor.Outcome?, for item: HistoryItem) {
+        let wasHidden = hidden.contains { $0.id == item.id }
+        if case let .hidden(count) = outcome { places += count } else if wasHidden, outcome != nil { return }
+        hidden.removeAll { $0.id == item.id }
+        alreadyHidden.removeAll { $0.id == item.id }
+        nothingPrivate.removeAll { $0.id == item.id }
+        failed.removeAll { $0.id == item.id }
+        switch outcome {
+        case .hidden: hidden.append(item)
+        case .alreadyHidden: alreadyHidden.append(item)
+        case .nothingPrivate: nothingPrivate.append(item)
+        case nil: failed.append(item)
+        }
+    }
+
+    var text: Phrase {
+        if total == 1 {
+            if !failed.isEmpty { return Phrase("Не получилось — скрин не изменён", "Something went wrong — screenshot unchanged") }
+            if !alreadyHidden.isEmpty { return Phrase("Всё личное уже скрыто", "All private info is already hidden") }
+            return Phrase("Личного не нашёл — скрин не изменён", "No private info found — screenshot unchanged")
+        }
+        let parts = [
+            hidden.isEmpty ? nil : Phrase("Скрыто и в буфере: \(hidden.count)", "Hidden and copied: \(hidden.count)"),
+            alreadyHidden.isEmpty ? nil : Phrase("уже скрыто: \(alreadyHidden.count)", "already hidden: \(alreadyHidden.count)"),
+            nothingPrivate.isEmpty ? nil : Phrase("личного нет: \(nothingPrivate.count)", "nothing private: \(nothingPrivate.count)"),
+            failed.isEmpty ? nil : Phrase("ошибка: \(failed.count)", "failed: \(failed.count)"),
+        ].compactMap { $0 }
+        func joined(_ texts: [String]) -> String {
+            let text = texts.joined(separator: " · ")
+            return text.prefix(1).uppercased() + text.dropFirst()
+        }
+        return Phrase(joined(parts.map(\.ru)), joined(parts.map(\.en)))
+    }
+
+    /// Which files are not hidden, for the tooltip.
+    var details: Phrase? {
+        guard total > 1, !nothingPrivate.isEmpty || !failed.isEmpty else { return nil }
+        func names(_ items: [HistoryItem]) -> String { items.map(\.displayName).joined(separator: ", ") }
+        let parts = [
+            nothingPrivate.isEmpty ? nil : Phrase("Личного нет: \(names(nothingPrivate))", "Nothing private: \(names(nothingPrivate))"),
+            failed.isEmpty ? nil : Phrase("Ошибка: \(names(failed))", "Failed: \(names(failed))"),
+        ].compactMap { $0 }
+        return Phrase(parts.map(\.ru).joined(separator: "\n"), parts.map(\.en).joined(separator: "\n"))
+    }
+}

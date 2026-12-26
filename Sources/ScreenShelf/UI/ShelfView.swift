@@ -307,7 +307,7 @@ private struct ToastRow: View {
                 .font(.system(size: 11, weight: .medium))
                 .lineLimit(1)
                 .truncationMode(.middle)
-                .help(toast.text.text)
+                .help(toast.details?.text ?? toast.text.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let title = toast.actionTitle {
                 Button(title.text, action: action)

@@ -347,7 +347,7 @@ private struct HistoryTile: View {
         if ready.count == 1, let item = images.first {
             Divider()
             Button(tr("Редактировать…", "Edit…")) { state.openEditor(item) }
-            Button(tr("Скрыть личное", "Hide Private Info")) { state.redactPrivate(item) }
+            Button(tr("Скрыть личное", "Hide Private Info")) { state.redactPrivate([item]) }
             if state.hasEditBackup(item) {
                 Button(tr("Вернуть как было до правок", "Revert to Original")) { state.restoreEdit(item) }
             }

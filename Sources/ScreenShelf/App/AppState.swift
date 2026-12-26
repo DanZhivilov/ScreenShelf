@@ -1492,60 +1492,66 @@ final class AppState {
         shelf.relayoutSoon()
     }
 
+    @ObservationIgnored private var redactQueue: [HistoryItem] = []
+    @ObservationIgnored private var redacting = false
+
     /// "Hide Private Info": blurs card numbers, phones, emails, amounts and tokens.
     /// These are regular edits: the original is backed up and everything can be adjusted in the editor.
-    func redactPrivate(_ item: HistoryItem) { redactPrivate([item]) }
+    /// From a card on the shelf: the whole selection if the card is part of it.
+    func redactPrivate(_ item: HistoryItem) { redactPrivate(redactTargets(for: item)) }
 
-    /// One after another: full-size pictures take a lot of memory. A failure doesn't stop the rest.
+    func redactTargets(for item: HistoryItem) -> [HistoryItem] {
+        shelf.selection.contains(item.id) ? selectedItems.filter { !$0.isVideo } : [item]
+    }
+
+    /// The only way to hide private info in files: the shelf, History and Services come here.
+    /// Pictures go one after another, because full-size ones take a lot of memory and two runs must not
+    /// write one file. A new request joins the current run, and there is one result for all of it.
     func redactPrivate(_ items: [HistoryItem]) {
-        let items = items.filter { !$0.isVideo && !$0.failed }
-        guard !items.isEmpty else { return }
-        let count = Phrase.screenshots(items.count)
+        let waiting = Set(redactQueue.map(\.id))
+        let fresh = items.filter { !$0.isVideo && !$0.failed && !waiting.contains($0.id) }
+        guard !fresh.isEmpty else { return }
+        redactQueue += fresh
+        let count = redactQueue.count
         shelf.showToast(
-            items.count == 1 ? Phrase("Ищу личное на скрине…", "Looking for private info…")
-                : Phrase("Ищу личное: \(count.ru)…", "Looking for private info in \(count.en)…"),
+            count == 1 ? Phrase("Ищу личное на скрине…", "Looking for private info…")
+                : Phrase("Ищу личное: \(Phrase.screenshots(count).ru)…", "Looking for private info in \(Phrase.screenshots(count).en)…"),
             symbol: "eye.slash"
         )
+        guard !redacting else { return }
+        redacting = true
         Task {
-            var hidden: [HistoryItem] = [], places = 0, failed = 0
-            for item in items {
+            var result = RedactResult()
+            while !redactQueue.isEmpty {
+                let item = redactQueue.removeFirst()
                 // It may have been renamed while the others were processed.
                 let current = history.first { $0.id == item.id } ?? item
                 let id = current.id, url = current.currentURL
-                let outcome = await Task.detached(priority: .userInitiated) { () -> Int? in
+                let outcome = await Task.detached(priority: .userInitiated) {
                     try? await Redactor.apply(itemID: id, url: url)
                 }.value
-                guard let outcome else { failed += 1; continue }
-                guard outcome > 0 else { continue }
-                await refreshThumbnail(current)
-                hidden.append(current)
-                places += outcome
+                if case .hidden = outcome { await refreshThumbnail(current) }
+                result.add(outcome, for: current)
             }
-            showRedacted(hidden, places: places, failed: failed, of: items.count)
+            redacting = false
+            showRedacted(result)
         }
     }
 
-    private func showRedacted(_ hidden: [HistoryItem], places: Int, failed: Int, of total: Int) {
-        if total == 1, let item = hidden.first {
+    private func showRedacted(_ result: RedactResult) {
+        // The names now: some may have changed since.
+        let hidden = result.hidden.map { item in history.first { $0.id == item.id } ?? item }
+        if result.total == 1, let item = hidden.first {
             copy(item)
             shelf.showToast(
-                Phrase("Скрыто: \(places) · скрин в буфере", "\(places) hidden · screenshot copied"),
+                Phrase("Скрыто: \(result.places) · скрин в буфере", "\(result.places) hidden · screenshot copied"),
                 symbol: "eye.slash",
                 actionTitle: Phrase("Поправить", "Adjust")
             ) { AppState.shared.openEditor(item) }
-        } else if total == 1, failed > 0 {
-            shelf.showToast(Phrase("Не получилось — скрин не изменён", "Something went wrong — screenshot unchanged"), symbol: "exclamationmark.triangle")
-        } else if hidden.isEmpty, failed == 0 {
-            shelf.showToast(total == 1 ? Phrase("Личного не нашёл — скрин не изменён", "No private info found — screenshot unchanged")
-                : Phrase("Личного не нашёл — скрины не изменены", "No private info found — screenshots unchanged"), symbol: "checkmark.shield")
         } else {
-            let done = hidden.isEmpty ? Phrase("Ничего не скрыто.", "Nothing was hidden.")
-                : Phrase("Скрыто на скринах: \(hidden.count), они в буфере.", "Hidden in \(Phrase.screenshots(hidden.count).en), copied.")
             copyFiles(hidden)
-            shelf.showToast(
-                failed == 0 ? done : Phrase("\(done.ru) Не получилось: \(failed)", "\(done.en) Failed: \(failed)"),
-                symbol: failed == 0 ? "eye.slash" : "exclamationmark.triangle"
-            )
+            shelf.showToast(result.text, symbol: result.failed.isEmpty ? (hidden.isEmpty ? "checkmark.shield" : "eye.slash")
+                : "exclamationmark.triangle", details: result.details)
         }
     }
 

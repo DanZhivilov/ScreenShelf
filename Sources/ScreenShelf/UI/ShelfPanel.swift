@@ -38,6 +38,8 @@ struct ShelfToast: Identifiable {
     let symbol: String
     let actionTitle: Phrase?
     let action: (@MainActor () -> Void)?
+    /// The tooltip, if the text itself doesn't say everything.
+    var details: Phrase?
 }
 
 @MainActor
@@ -102,14 +104,14 @@ final class ShelfController {
     @ObservationIgnored private var toastTask: Task<Void, Never>?
 
     func showToast(_ text: Phrase, symbol: String = "checkmark.circle.fill",
-                   actionTitle: Phrase? = nil, action: (@MainActor () -> Void)? = nil) {
-        let next = ShelfToast(text: text, symbol: symbol, actionTitle: actionTitle, action: action)
+                   actionTitle: Phrase? = nil, details: Phrase? = nil, action: (@MainActor () -> Void)? = nil) {
+        let next = ShelfToast(text: text, symbol: symbol, actionTitle: actionTitle, action: action, details: details)
         toast = next
         if panel == nil { show() }
         AccessibilityNotification.Announcement(text.text).post()
         toastTask?.cancel()
-        // Toasts with a button or in progress stay longer, a short "Copied" doesn't linger.
-        let seconds = actionTitle != nil || text.ru.hasSuffix("…") ? 5.0 : 2.5
+        // Toasts with a button, details or in progress stay longer, a short "Copied" doesn't linger.
+        let seconds = details != nil ? 8.0 : actionTitle != nil || text.ru.hasSuffix("…") ? 5.0 : 2.5
         toastTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled, let self, self.toast?.id == next.id else { return }

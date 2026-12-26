@@ -100,6 +100,116 @@ extension SharedStateTests {
             #expect(found.count { $0 } == 20)
         }
 
+        // MARK: Hide Private Info on the shelf
+
+        /// The pictures on an empty shelf, all selected. Everything is cleaned up after the test.
+        private func onShelf(_ urls: [URL], _ test: ([HistoryItem]) async throws -> Void) async throws {
+            let state = AppState.shared
+            state.history = []
+            state.addDropped(urls)
+            state.selectAll()
+            state.shelf.toast = nil
+            defer {
+                urls.forEach { try? FileManager.default.removeItem(at: $0) }
+                state.history.forEach { EditBackup.remove($0.id) }
+                state.history = []
+                state.shelf.selection = []
+                state.shelf.toast = nil
+            }
+            try #require(state.selectedItems.count == urls.count)
+            try await test(state.selectedItems)
+        }
+
+        private func waitForResult() async {
+            await wait(for: "Hide Private Info on the shelf") {
+                AppState.shared.shelf.toast.map { !$0.text.ru.hasSuffix("…") } ?? false
+            }
+        }
+
+        /// Reads the picture again, as anyone who gets it could.
+        private func expectClean(_ urls: [URL]) async throws {
+            for url in urls {
+                let image = try #require(EditorRenderer.load(url)).image
+                #expect(try await Redactor.sensitiveRects(in: image, pixelSize: CGSize(width: 900, height: 300)).isEmpty)
+                #expect(await !OCRService.extract(url: url).text.contains("4111"))
+            }
+        }
+
+        /// The reported case: 12 copies are selected, but the command changed only the card it was chosen on.
+        @Test(arguments: [true, false])
+        func theWholeSelectionIsHidden(copies: Bool) async throws {
+            let first = try picture("Card 4111 1111 1111 1111")
+            let urls = try [first] + (2...15).map { number in
+                guard copies else { return try picture("Order \(number) card 4111 1111 1111 1111") }
+                let copy = first.deletingLastPathComponent().appendingPathComponent("load-\(UUID().uuidString) copy \(number).png")
+                try FileManager.default.copyItem(at: first, to: copy)
+                return copy
+            }
+            let before = try urls.map { try Data(contentsOf: $0) }
+            try await onShelf(urls) { items in
+                AppState.shared.redactPrivate(items[3])
+                // The selection may change right after that.
+                AppState.shared.shelf.selection = []
+                await waitForResult()
+                try await expectClean(urls)
+                for (url, data) in zip(urls, before) {
+                    let item = try #require(items.first { $0.currentURL.lastPathComponent == url.lastPathComponent })
+                    try EditBackup.restore(item.id, to: url, expecting: EditBackup.fingerprint(url))
+                    #expect(try Data(contentsOf: url) == data)
+                }
+            }
+        }
+
+        /// One message that says what happened to every file.
+        @Test func theResultIsHonest() async throws {
+            let hidden = try picture("Order 1 card 4111 1111 1111 1111"), clean = try picture("Nothing special here")
+            let broken = FileManager.default.temporaryDirectory.appendingPathComponent("load-\(UUID().uuidString).png")
+            try Data("not a picture".utf8).write(to: broken)
+            try await onShelf([hidden, clean, broken]) { items in
+                let state = AppState.shared
+                state.redactPrivate(items[0])
+                await waitForResult()
+                #expect(state.shelf.toast?.text.en == "Hidden and copied: 1 · nothing private: 1 · failed: 1")
+                #expect(state.shelf.toast?.details?.en.contains("Nothing private: " + clean.deletingPathExtension().lastPathComponent) == true)
+                #expect(state.shelf.toast?.details?.en.contains("Failed: " + broken.deletingPathExtension().lastPathComponent) == true)
+            }
+        }
+
+        /// A card outside the selection is on its own.
+        @Test func onlyTheCardOutsideTheSelection() async throws {
+            try await onShelf(try (1...3).map { try picture("Order \($0)") }) { items in
+                let state = AppState.shared
+                state.shelf.selection = [items[0].id, items[1].id]
+                #expect(state.redactTargets(for: items[2]).map(\.id) == [items[2].id])
+                #expect(Set(state.redactTargets(for: items[0]).map(\.id)) == state.shelf.selection)
+            }
+        }
+
+        /// Impatient clicks: the same pictures again while the first run is still going, and once more after it.
+        @Test func hidingAgainKeepsTheOriginal() async throws {
+            let urls = try (1...4).map { try picture("Order \($0) card 4111 1111 1111 1111") }
+            let before = try urls.map { try Data(contentsOf: $0) }
+            try await onShelf(urls) { items in
+                let state = AppState.shared
+                for _ in 0..<4 { state.redactPrivate(items) }
+                await waitForResult()
+                #expect(state.shelf.toast?.text.en == "Hidden and copied: 4")
+                let hidden = try urls.map { try Data(contentsOf: $0) }
+                state.shelf.toast = nil
+                state.redactPrivate(items)
+                await waitForResult()
+                // Hidden once: the second run finds nothing new and doesn't say that nothing private was there.
+                #expect(state.shelf.toast?.text.en == "Already hidden: 4")
+                #expect(try urls.map { try Data(contentsOf: $0) } == hidden)
+                try await expectClean(urls)
+                for (url, data) in zip(urls, before) {
+                    let item = try #require(items.first { $0.currentURL.lastPathComponent == url.lastPathComponent })
+                    try EditBackup.restore(item.id, to: url, expecting: EditBackup.fingerprint(url))
+                    #expect(try Data(contentsOf: url) == data)
+                }
+            }
+        }
+
         /// Services → Hide Private Info for many files, one of them damaged.
         @Test func hidePrivateInfoInManyFiles() async throws {
             let state = AppState.shared
@@ -128,7 +238,7 @@ extension SharedStateTests {
             for (index, url) in urls.enumerated() {
                 #expect((try Data(contentsOf: url) == before[index]) == (url == broken))
             }
-            #expect(state.shelf.toast?.text.en == "Hidden in 19 screenshots, copied. Failed: 1")
+            #expect(state.shelf.toast?.text.en == "Hidden and copied: 19 · failed: 1")
             #expect(AppProfile.pasteboard.readObjects(forClasses: [NSURL.self])?.count == 19)
         }
     }
