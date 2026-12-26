@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.14.1
+
+- Fixed: markup added in another app, like Preview, was lost after Hide Private Info or another edit in ScreenShelf. The new version of the file is now the base for your edits.
+- Fixed: Quit and Install Update closed the editor without asking. Now you can save your edits, discard them or cancel.
+- If a screenshot changes while its editor is open, your edits move to the new version and you can check them before saving. If they don’t fit, they are saved as a copy.
+- Revert to Original asks first if the screenshot was changed in another app.
+
 ## 2.14
 
 - New Feedback tab in Settings: write a suggestion or report a problem, then send it in Telegram or on GitHub. Also in the menu as Send Feedback.
