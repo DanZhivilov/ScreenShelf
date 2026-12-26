@@ -22,6 +22,13 @@ struct NamerTests {
         #expect(name(app: "telegram", .chat("🎸")) == "telegram-переписка")
     }
 
+    @Test func profileNames() {
+        #expect(name(app: "telegram", .profile("Артём Иванов")) == "telegram-профиль-Артём-Иванов")
+        #expect(name(app: "telegram", .profile("Anna"), .english) == "telegram-profile-Anna")
+        #expect(name(app: "telegram", .profile(nil)) == "telegram-профиль")
+        #expect(HistoryItem.title(fromBase: "telegram-профиль-Артём", app: "telegram", language: .russian) == "Telegram, профиль Артём")
+    }
+
     @Test func nothingClearFallsBackToDate() {
         #expect(name(nil).contains(#/safari-\d{4}-\d{2}-\d{2}-\d{4}/#))
         #expect(name(.title("···")).hasPrefix("safari-20"))

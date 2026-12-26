@@ -15,6 +15,7 @@ enum Namer {
     static let fallbackApp = Phrase("скрин", "screenshot")
     static let chat = Phrase("чат", "chat-with")
     static let conversation = Phrase("переписка", "conversation")
+    static let profile = Phrase("профиль", "profile")
     static let recording = Phrase("запись", "recording")
 
     static func baseName(_ input: NameInput) -> String {
@@ -33,6 +34,8 @@ enum Namer {
             return limit([app, chat.text(in: input.language)] + fileTitle(name).split(separator: "-").map(String.init))
         case .chat:
             return limit([app, conversation.text(in: input.language)])
+        case .profile(let name):
+            return limit([app, profile.text(in: input.language)] + fileTitle(name ?? "").split(separator: "-").map(String.init))
         case .title(let title) where !fileTitle(title).isEmpty:
             return limit([app] + fileTitle(title).split(separator: "-").map(String.init))
         default:

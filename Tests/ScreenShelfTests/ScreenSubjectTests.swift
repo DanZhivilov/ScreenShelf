@@ -1,4 +1,4 @@
-import CoreGraphics
+import AppKit
 import Foundation
 import Testing
 @testable import ScreenShelf
@@ -49,6 +49,89 @@ import Testing
 
     @Test func channelFromTheMessageField() {
         #expect(subject("slack", [line("# general", 28, 110), line("Message #design", 304, 1030)]) == .chat("design"))
+    }
+
+    // MARK: Profiles in messengers
+
+    /// A profile in place of the chat: the name is under the picture, far below the window title.
+    private func profile(_ name: String, status: String = "был(а) недавно", title: String = "Информация",
+                         labels: [String] = ["мобильный", "имя пользователя", "о себе"]) -> [WindowText.Line] {
+        func centered(_ text: String, _ y: CGFloat, _ height: CGFloat) -> WindowText.Line {
+            let width = CGFloat(text.count) * height * 0.55
+            return WindowText.Line(text: text, frame: CGRect(x: 590 - width / 2, y: y, width: width, height: height))
+        }
+        return [centered(title, 18, 14), line("Изм.", 800, 18), centered(name, 196, 22), centered(status, 224, 13),
+                centered("сообщение", 290, 11)]
+            + labels.enumerated().flatMap { [line($1, 360, 340 + CGFloat($0) * 50, 12), line("value \($0)", 360, 357 + CGFloat($0) * 50, 14)] }
+    }
+
+    @Test func openProfile() {
+        #expect(subject("telegram", chatList + profile("Артём")) == .profile("Артём"))
+        #expect(subject("telegram", profile("Anna Smith", status: "last seen recently", title: "Info",
+                                            labels: ["mobile", "username", "bio"])) == .profile("Anna Smith"))
+        #expect(subject("telegram", chatList + profile("Дача", status: "12 участников", labels: ["описание", "ссылка"])) == .profile("Дача"))
+        // Only the profile is in the picture, without the top of the window.
+        #expect(subject("telegram", profile("Артём").filter { $0.frame.minY > 100 }, top: false) == .profile("Артём"))
+        // A phone or a username instead of a status.
+        #expect(subject("whatsapp", profile("Оля", status: "+7 701 123 45 67", labels: ["Телефон", "О себе"])) == .profile("Оля"))
+    }
+
+    /// Telegram Desktop: the picture is on the left, the name and the status start at one line.
+    @Test func profileCard() {
+        let card = [line("Информация", 300, 210, 15), line("Артём Иванов", 390, 262, 17), line("был(а) вчера в 21:40", 390, 286, 13),
+                    line("+7 701 123 45 67", 370, 350, 14), line("Телефон", 370, 368, 12), line("@artem", 370, 400, 14),
+                    line("Имя пользователя", 370, 418, 12), line("Уведомления", 370, 460, 14)]
+        #expect(subject("telegram", chatList + card) == .profile("Артём Иванов"))
+    }
+
+    @Test func privateNameOfAProfile() {
+        #expect(subject("telegram", profile("+7 701 123 45 67")) == .profile(nil))
+    }
+
+    @Test func chatIsNotAProfile() {
+        // The profile is open next to the chat: the chat is still the main thing.
+        #expect(subject("telegram", chatList + openChat + profile("Артём").filter { $0.frame.minY > 100 }) == .chat("Артём"))
+        // "typing" in the list of chats, and words from a profile in a message.
+        let typing = chatList + [line("печатает…", 72, 130), line("телефон", 340, 400), line("о себе", 340, 440)]
+        #expect(subject("telegram", typing) == .chat(nil))
+        #expect(subject("telegram", chatList + [line("Телефон", 340, 300)]) == .chat(nil))
+    }
+
+    /// The whole way: a drawn profile, text recognition and the name of the file.
+    @Test func drawnProfile() async throws {
+        let size = NSSize(width: 520, height: 700)
+        let bitmap = try #require(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: 1040, pixelsHigh: 1400, bitsPerSample: 8, samplesPerPixel: 4,
+            hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ))
+        bitmap.size = size
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+        NSColor.white.setFill()
+        NSRect(origin: .zero, size: size).fill()
+        NSColor.systemBlue.setFill()
+        NSBezierPath(ovalIn: NSRect(x: 210, y: 540, width: 100, height: 100)).fill()
+        func draw(_ text: String, _ x: CGFloat?, _ top: CGFloat, _ fontSize: CGFloat, _ color: NSColor = .black) {
+            let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: fontSize), .foregroundColor: color]
+            let box = (text as NSString).size(withAttributes: attributes)
+            (text as NSString).draw(at: NSPoint(x: x ?? (size.width - box.width) / 2, y: size.height - top - box.height), withAttributes: attributes)
+        }
+        draw("Информация", nil, 16, 14)
+        draw("Марина Лебедева", nil, 176, 22)
+        draw("была недавно", nil, 206, 13, .gray)
+        for (index, row) in [("мобильный", "+7 701 123 45 67"), ("имя пользователя", "@marina_example"), ("о себе", "Люблю горы")].enumerated() {
+            draw(row.0, 40, 300 + CGFloat(index) * 60, 12, .gray)
+            draw(row.1, 40, 318 + CGFloat(index) * 60, 14)
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("profile-\(UUID().uuidString).png")
+        try #require(bitmap.representation(using: .png, properties: [:])).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let screen = await ScreenReader.read(url, lines: OCRService.recognize(url: url), windows: [], frontApp: chat)
+        #expect(screen.subject == .profile("Марина Лебедева"))
+        let name = Namer.baseName(NameInput(appShort: "telegram", subject: screen.subject, date: Date(), isVideo: false, language: .russian))
+        #expect(name == "telegram-профиль-Марина-Лебедева")
     }
 
     // MARK: Browsers

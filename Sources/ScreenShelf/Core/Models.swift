@@ -112,11 +112,11 @@ struct HistoryItem: Codable, Identifiable, Equatable, Sendable {
         return (String(match.output.1), date, match.output.3.map(String.init))
     }
 
-    /// Our names of chats: telegram-чат-Артём, telegram-переписка-2.
+    /// Our names of chats: telegram-чат-Артём, telegram-профиль-Артём, telegram-переписка-2.
     private static func chat(in base: String, app: String) -> String? {
         guard AppKind(app) == .messenger, base.hasPrefix(app + "-") else { return nil }
         let rest = String(base.dropFirst(app.count + 1))
-        let isChat = [Namer.chat, Namer.conversation].contains { phrase in
+        let isChat = [Namer.chat, Namer.profile, Namer.conversation].contains { phrase in
             [phrase.ru, phrase.en].contains { rest == $0 || rest.hasPrefix($0 + "-") }
         }
         return isChat ? spaced(rest) : nil

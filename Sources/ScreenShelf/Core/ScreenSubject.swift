@@ -5,6 +5,8 @@ import Foundation
 enum ScreenSubject: Equatable, Sendable {
     /// A messenger. nil: the open chat isn't clear.
     case chat(String?)
+    /// A page about a person, group or channel in a messenger. nil: the name is private or isn't clear.
+    case profile(String?)
     /// A page, document, file or window title.
     case title(String)
 }
@@ -58,7 +60,7 @@ enum SubjectFinder {
         var window = window
         window.lines = withoutShelf(window.lines)
         switch AppKind(app) {
-        case .messenger: return .chat(chatName(in: window))
+        case .messenger: return chatName(in: window).map { .chat($0) } ?? profile(in: window) ?? .chat(nil)
         case .browser: return pageTitle(in: window, app: app).map(ScreenSubject.title)
         case .editor: return (openFile(in: window) ?? projectName(in: window, app: app)).map(ScreenSubject.title)
         case .terminal: return terminalFolder(in: window, userName: userName).map(ScreenSubject.title)
@@ -108,6 +110,32 @@ enum SubjectFinder {
         guard let field else { return nil }
         let own = titles.filter { $0.frame.minX > field.frame.minX - 90 }
         return own.count == 1 ? cleanChat(own[0].text) : nil
+    }
+
+    /// Captions of the fields in a profile: a person, a group or a channel.
+    private static let profileField = #/(?i)^\W{0,3}(телефон|мобильный|моб\.?|phone|mobile|имя пользователя|username|о себе|bio|about|день рождения|дата рождения|birthday|date of birth|описание|description|ссылка|ссылка-приглашение|link|invite link|share link|общие группы|groups in common|общие медиа|shared media)\W{0,3}$/#
+    /// What may be under the name instead of a status.
+    private static let contact = #/^(\+?\d[\d\s()\-]{6,}|@\w+)$/#
+
+    /// A name in large letters with a status right below it, and the fields of a profile further down.
+    /// Without the fields it may be a row in the list of chats.
+    private static func profile(in window: WindowText) -> ScreenSubject? {
+        let fields = window.lines.filter { $0.text.contains(profileField) }
+        guard !fields.isEmpty else { return nil }
+        for line in window.lines.sorted(by: { $0.frame.minY < $1.frame.minY })
+        where line.text.contains(status) || line.text.contains(contact) {
+            let name = window.lines.filter {
+                let gap = line.frame.minY - $0.frame.maxY
+                return $0 != line && gap > -4 && gap < 16 && $0.frame.height > line.frame.height * 1.15
+                    && (abs($0.frame.minX - line.frame.minX) < 14 || abs($0.frame.midX - line.frame.midX) < 14)
+            }.max { $0.frame.minY < $1.frame.minY }
+            guard let name, fields.contains(where: {
+                $0.frame.minY > line.frame.maxY && $0.frame.minY - line.frame.maxY < 500
+                    && abs($0.frame.minX - name.frame.midX) < 320
+            }) else { continue }
+            return .profile(cleanChat(name.text))
+        }
+        return nil
     }
 
     private static func cleanChat(_ text: String) -> String? {
