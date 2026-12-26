@@ -66,6 +66,49 @@ import Testing
         #expect(InboxWatcher.isSystemCapture(URL(fileURLWithPath: "/tmp/\(name)")))
     }
 
+    /// Old files keep their names when they are moved to the folder, whatever they are called.
+    @Test(arguments: ["Screenshot 2025-12-24 at 10.12.00.png", "Снимок экрана 2025-12-24 в 10.12.00.png", "Screen Recording 2025-12-24.mov"])
+    func oldFilesAreNotNew(name: String) throws {
+        let dir = try makeFolder()
+        defer { try? fm.removeItem(at: dir) }
+        let file = dir.appendingPathComponent(name)
+        try write(file, marked: false, date: Date().addingTimeInterval(-365 * 86400))
+        #expect(!InboxWatcher.isCapture(file))
+        // A URL remembers the dates it has read, so make a new one.
+        try write(file, marked: false)
+        #expect(InboxWatcher.isCapture(URL(fileURLWithPath: file.path)))
+    }
+
+    /// Markup in Preview changes the modification date of an old screenshot, but it is still old.
+    @Test func editedOldScreenshotIsNotNew() throws {
+        let dir = try makeFolder()
+        defer { try? fm.removeItem(at: dir) }
+        let shot = dir.appendingPathComponent("Screenshot 2025-12-24.png"), recording = dir.appendingPathComponent("Screen Recording.mov")
+        for file in [shot, recording] {
+            try write(file, marked: true)
+            try fm.setAttributes([.creationDate: Date().addingTimeInterval(-3600), .modificationDate: Date()], ofItemAtPath: file.path)
+        }
+        #expect(!InboxWatcher.isCapture(shot))
+        // A recording is created when it starts, an hour before it is saved.
+        #expect(InboxWatcher.isCapture(recording))
+    }
+
+    @Test func movedOldFilesAreIgnoredByTheWatcher() async throws {
+        let dir = try makeFolder(), other = try makeFolder()
+        defer { [dir, other].forEach { try? fm.removeItem(at: $0) } }
+        let old = other.appendingPathComponent("Screenshot 2025-12-24.png"), new = other.appendingPathComponent("Screenshot 2026-12-24.png")
+        try write(old, marked: true, date: Date().addingTimeInterval(-365 * 86400))
+        try write(new, marked: true)
+        var found: [String] = []
+        let watcher = InboxWatcher(url: dir, isKnown: { _ in false }, onNewFiles: { found += $0.map(\.lastPathComponent) }, onMissing: {})
+        #expect(watcher.start())
+        defer { watcher.stop() }
+        for file in [old, new] { try fm.moveItem(at: file, to: dir.appendingPathComponent(file.lastPathComponent)) }
+        for _ in 0..<40 where found.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(found == [new.lastPathComponent])
+    }
+
     @Test func markerWorksWithAnyName() throws {
         let dir = try makeFolder()
         defer { try? fm.removeItem(at: dir) }

@@ -35,8 +35,8 @@ final class InboxWatcher {
     /// Our own English names: screenshot-2026-…. macOS puts a space or a dot after the word, not a hyphen.
     nonisolated static let ownPrefix = Namer.fallbackApp.en + "-"
 
-    /// A marked file counts as new only this long after it was saved. The marker survives renaming and copying,
-    /// so an old screenshot moved into the folder must not be renamed again.
+    /// A file counts as new only this long after it was saved. The marker and the name from macOS survive moving
+    /// and copying, so an old screenshot moved into the folder must not be renamed.
     nonisolated static let freshness: TimeInterval = 10 * 60
     /// macOS may add the marker a moment after the file appears, and that sends no folder event.
     private static let recheckDelays: [Double] = [0.4, 1.5, 4]
@@ -142,7 +142,7 @@ final class InboxWatcher {
     // MARK: What is a screenshot
 
     nonisolated static func isCapture(_ url: URL, now: Date = Date()) -> Bool {
-        isSystemCapture(url) || (isMedia(url) && hasMarker(url) && isFresh(url, now: now))
+        (isSystemCapture(url) || (isMedia(url) && hasMarker(url))) && isFresh(url, now: now)
     }
 
     /// By name only.
@@ -157,11 +157,15 @@ final class InboxWatcher {
         getxattr(url.path, captureMarker, nil, 0, 0, 0) >= 0
     }
 
-    /// The modification date matters for recordings: a long one is created well before it is saved.
+    /// A long recording is created well before it is saved, so its modification date matters too.
+    /// For a screenshot it doesn't: an old one changes when it is marked up in another app.
     nonisolated static func isFresh(_ url: URL, now: Date = Date()) -> Bool {
         let values = try? url.resourceValues(forKeys: [.creationDateKey, .contentModificationDateKey])
-        let saved = max(values?.creationDate ?? .distantPast, values?.contentModificationDate ?? .distantPast)
-        return now.timeIntervalSince(saved) < freshness
+        let modified = values?.contentModificationDate ?? .distantPast
+        // Some drives don't keep the creation date and give a very old one instead.
+        let created = values?.creationDate.flatMap { $0.timeIntervalSince1970 > 86400 ? $0 : nil } ?? modified
+        let isRecording = ["mov", "mp4"].contains(url.pathExtension.lowercased())
+        return now.timeIntervalSince(isRecording ? max(created, modified) : created) < freshness
     }
 
     nonisolated private static func isMedia(_ url: URL) -> Bool {
