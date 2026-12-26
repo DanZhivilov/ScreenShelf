@@ -96,10 +96,15 @@ enum Updater {
 
     // MARK: Install
 
-    /// Downloads the new version, verifies it and hands the swap to a small script
-    /// that waits for the app to quit, replaces it and opens it again.
-    /// After a successful return the app must quit.
-    static func install(_ update: AvailableUpdate) async throws {
+    /// A new version that is downloaded and verified.
+    struct Prepared: Sendable {
+        let newApp: URL
+        let currentApp: URL
+        let work: URL
+    }
+
+    /// Downloads the new version and verifies it. Nothing is replaced yet.
+    static func prepare(_ update: AvailableUpdate) async throws -> Prepared {
         let fm = FileManager.default
         let currentApp = Bundle.main.bundleURL
 
@@ -141,16 +146,22 @@ enum Updater {
             // Is it signed with the same certificate as the current version?
             guard signatureIsTrusted(newApp) else { throw UpdateError.badSignature }
 
-            try startSwap(newApp: newApp, currentApp: currentApp, work: work)
+            return Prepared(newApp: newApp, currentApp: currentApp, work: work)
         } catch {
             try? fm.removeItem(at: work)
             throw error
         }
     }
 
-    /// Swap after the app quits. The old version is removed only once the new one is in place,
-    /// and comes back if anything goes wrong.
-    private static func startSwap(newApp: URL, currentApp: URL, work: URL) throws {
+    /// The user changed their mind.
+    static func discard(_ prepared: Prepared) {
+        try? FileManager.default.removeItem(at: prepared.work)
+    }
+
+    /// Hands the swap to a small script that waits for the app to quit, replaces it and opens it again.
+    /// The old version is removed only once the new one is in place, and comes back if anything goes wrong.
+    /// After a successful return the app must quit.
+    static func startSwap(_ prepared: Prepared) throws {
         let script = """
         new="$0"; dst="$1"; work="$2"; pid="$3"
         i=0
@@ -170,10 +181,15 @@ enum Updater {
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
         process.arguments = [
             "-c", script,
-            newApp.path, currentApp.path, work.path,
+            prepared.newApp.path, prepared.currentApp.path, prepared.work.path,
             String(ProcessInfo.processInfo.processIdentifier)
         ]
-        try process.run()
+        do {
+            try process.run()
+        } catch {
+            discard(prepared)
+            throw error
+        }
     }
 
     // MARK: Signature

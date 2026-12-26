@@ -161,6 +161,8 @@ final class WindowManager {
 
     func window(id: String) -> NSWindow? { windows[id] }
 
+    func show(_ window: NSWindow) { bringToFront(window) }
+
     private func handleKey(_ event: NSEvent) -> Bool {
         guard let key = NSApp.keyWindow,
               let id = windows.first(where: { $0.value === key })?.key else { return false }

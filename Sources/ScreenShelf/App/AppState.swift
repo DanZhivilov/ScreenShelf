@@ -446,7 +446,18 @@ final class AppState {
         DebugLog.write("update \(update.version): installing")
         Task {
             do {
-                try await Updater.install(update)
+                // Before the download, and once more after it: the script that replaces the app doesn't wait for answers.
+                guard await settleEdits() else {
+                    installingUpdate = false
+                    return
+                }
+                let ready = try await Updater.prepare(update)
+                guard await settleEdits() else {
+                    Updater.discard(ready)
+                    installingUpdate = false
+                    return
+                }
+                try Updater.startSwap(ready)
                 DebugLog.write("update \(update.version): handed off, quitting")
                 NSApplication.shared.terminate(nil)
             } catch {
@@ -867,10 +878,11 @@ final class AppState {
     func openEditor(_ item: HistoryItem) {
         guard !item.isVideo, !item.failed else { return }
         let current = history.first { $0.id == item.id } ?? item
-        guard let model = EditorModel(item: current) else {
+        guard let model = openEditors[current.id] ?? EditorModel(item: current) else {
             Log.files.error("Editor: cannot load image")
             return
         }
+        openEditors[current.id] = model
         shelf.hold(editorID(current.id))
 
         // Fit the window to the screenshot, up to 85% of the screen.
@@ -893,13 +905,17 @@ final class AppState {
             resizable: true,
             shouldClose: { AppState.shared.confirmCloseEditor(model) },
             onKey: { model.handleToolKey($0) },
-            onClose: { AppState.shared.shelf.release(AppState.shared.editorID(model.item.id)) }
+            onClose: {
+                AppState.shared.openEditors[model.item.id] = nil
+                AppState.shared.shelf.release(AppState.shared.editorID(model.item.id))
+            }
         ) {
             EditorView(model: model).environment(self)
         }
     }
 
     func closeEditor(_ model: EditorModel) {
+        openEditors[model.item.id] = nil
         WindowManager.shared.close(id: editorID(model.item.id))
     }
 
@@ -910,9 +926,30 @@ final class AppState {
 
     /// true means the window can close. With unsaved edits, show a question and keep it open for now.
     private func confirmCloseEditor(_ model: EditorModel) -> Bool {
-        guard model.hasUnsavedWork, !model.saving,
+        // While saving, the window stays: it closes by itself, or shows what went wrong.
+        guard !model.saving else { return false }
+        guard model.hasUnsavedWork,
               let window = WindowManager.shared.window(id: editorID(model.item.id)) else { return true }
         guard window.attachedSheet == nil else { return false }
+        Task {
+            switch await askAboutEdits(model) {
+            case .save: finishEditing(model)
+            case .discard: closeEditor(model)
+            case .cancel: break
+            }
+        }
+        return false
+    }
+
+    enum EditsAnswer { case save, discard, cancel }
+
+    /// "Save your changes?" on the editor window. Tests answer instead of the user.
+    @ObservationIgnored lazy var askAboutEdits: (EditorModel) async -> EditsAnswer = { [unowned self] in
+        await showEditsQuestion($0)
+    }
+
+    private func showEditsQuestion(_ model: EditorModel) async -> EditsAnswer {
+        guard let window = WindowManager.shared.window(id: editorID(model.item.id)) else { return .cancel }
         let alert = NSAlert()
         alert.messageText = tr("Сохранить правки?", "Save your changes?")
         alert.informativeText = tr(
@@ -922,12 +959,59 @@ final class AppState {
         alert.addButton(withTitle: tr("Сохранить", "Save"))
         alert.addButton(withTitle: tr("Отмена", "Cancel")).keyEquivalent = "\u{1b}"
         alert.addButton(withTitle: tr("Не сохранять", "Don’t Save")).hasDestructiveAction = true
-        alert.beginSheetModal(for: window) { response in
-            switch response {
-            case .alertFirstButtonReturn: AppState.shared.finishEditing(model)
-            case .alertThirdButtonReturn: AppState.shared.closeEditor(model)
-            default: break
+        switch await alert.beginSheetModal(for: window) {
+        case .alertFirstButtonReturn: return .save
+        case .alertThirdButtonReturn: return .discard
+        default: return .cancel
+        }
+    }
+
+    // MARK: Unsaved edits before quitting
+
+    /// Editors on the screen, by screenshot.
+    @ObservationIgnored var openEditors: [UUID: EditorModel] = [:]
+    @ObservationIgnored private var settlingEdits = false
+
+    var hasUnsettledEdits: Bool {
+        openEditors.values.contains { $0.saving || $0.hasUnsavedWork }
+    }
+
+    /// Asks about every editor with unsaved edits. false: the app must keep running,
+    /// because the user cancelled or something could not be saved.
+    func settleEdits() async -> Bool {
+        guard !settlingEdits else { return false }
+        settlingEdits = true
+        defer { settlingEdits = false }
+        while let model = openEditors.values.first(where: { $0.saving || $0.hasUnsavedWork }) {
+            if model.saving {
+                try? await Task.sleep(for: .milliseconds(50))
+                continue
             }
+            if let window = WindowManager.shared.window(id: editorID(model.item.id)) {
+                WindowManager.shared.show(window)
+                // The same question may be there already, after the red button.
+                if let sheet = window.attachedSheet { window.endSheet(sheet, returnCode: .cancel) }
+            }
+            switch await askAboutEdits(model) {
+            case .cancel:
+                return false
+            case .discard:
+                closeEditor(model)
+            case .save:
+                switch await saveEdits(model) {
+                case .unchanged, .saved: closeEditor(model)
+                case .needsReview, .failed: return false
+                }
+            }
+        }
+        return true
+    }
+
+    /// Quit from the menu, from macOS or for an update. With unsaved edits, asks first and then quits again.
+    func shouldQuit() -> Bool {
+        guard hasUnsettledEdits else { return true }
+        Task {
+            if await settleEdits() { NSApplication.shared.terminate(nil) }
         }
         return false
     }
@@ -1556,6 +1640,10 @@ final class AppState {
             let status = await Self.runScript("build.sh", arguments: [], project: project, log: "update.log")
             if status == 0 {
                 DebugLog.write("update built, relaunching")
+                guard await settleEdits() else {
+                    updating = false
+                    return
+                }
                 Self.relaunch()
                 NSApplication.shared.terminate(nil)
             } else {
