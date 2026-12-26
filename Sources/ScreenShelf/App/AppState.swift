@@ -1264,8 +1264,10 @@ final class AppState {
         if !trashed.isEmpty {
             // Undo is possible only for the last deletion, so the originals of earlier ones are erased now.
             checkOriginals(erase: .queued)
-            trashed.forEach { EditBackup.remember($0.item.id, at: $0.trashURL, deletedAt: Date()) }
+            let now = clock()
+            trashed.forEach { EditBackup.remember($0.item.id, at: $0.trashURL, deletedAt: now) }
             lastTrashed = trashed
+            lastTrashedAt = now
         }
         if failed {
             shelf.showToast(Phrase("Не получилось удалить — файл на месте", "Couldn’t delete — the file is still there"), symbol: "exclamationmark.triangle")
@@ -1285,7 +1287,7 @@ final class AppState {
     @ObservationIgnored private var originalsScheduler: NSBackgroundActivityScheduler?
 
     func checkOriginals(erase: EditBackup.Erase = .overdue) {
-        let lost = EditBackup.sweep(history: history, erase: erase)
+        let lost = EditBackup.sweep(history: history, erase: erase, now: clock())
         if lost != lostOriginals { lostOriginals = lost }
     }
 
@@ -1397,12 +1399,20 @@ final class AppState {
     // MARK: Shelf actions
 
     @ObservationIgnored private var lastTrashed: [(item: HistoryItem, trashURL: URL)] = []
+    @ObservationIgnored private var lastTrashedAt = Date.distantPast
+    /// Tests move the time.
+    @ObservationIgnored var clock: () -> Date = { Date() }
 
     /// "Undo" after a delete: moves the files from the Trash back to their places and to the shelf.
+    /// Works as long as the originals are kept, so a screenshot never comes back without its original.
     func undoTrash() {
         let batch = lastTrashed
         guard !batch.isEmpty else { return }
         lastTrashed = []
+        guard clock().timeIntervalSince(lastTrashedAt) < EditBackup.keepDeletedFor else {
+            shelf.showToast(Phrase("Прошло больше суток — скрин ищи в Корзине", "More than a day has passed — look in the Trash"), symbol: "trash")
+            return
+        }
         var failed = false
         for (item, trashURL) in batch {
             let original = item.currentURL

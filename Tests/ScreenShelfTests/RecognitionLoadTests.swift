@@ -160,6 +160,49 @@ extension SharedStateTests {
             }
         }
 
+        /// Hide, delete, Undo: within a day the screenshot is back together with its original.
+        /// After a day the original is erased, so Undo (⌘Z in History) doesn't work either.
+        @Test(arguments: [(0, true), (2, true), (23.9, true), (24, false), (25, false)], [true, false])
+        func undoLivesAsLongAsTheOriginal(_ time: (hours: Double, canUndo: Bool), hourlyCheck: Bool) async throws {
+            let url = try picture("Card 4111 1111 1111 1111"), before = try Data(contentsOf: url)
+            let trash = FileManager.default.temporaryDirectory.appendingPathComponent("load-\(UUID().uuidString)/.Trash")
+            try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
+            let state = AppState.shared, realTrash = state.moveToTrash
+            state.moveToTrash = { file in
+                let place = trash.appendingPathComponent(file.lastPathComponent)
+                try FileManager.default.moveItem(at: file, to: place)
+                return place
+            }
+            defer {
+                state.moveToTrash = realTrash
+                state.clock = { Date() }
+                try? FileManager.default.removeItem(at: trash.deletingLastPathComponent())
+            }
+            try await onShelf([url]) { items in
+                state.redactPrivate(items)
+                await waitForResult()
+                state.trash(items)
+                #expect(state.history.isEmpty && !FileManager.default.fileExists(atPath: url.path))
+                let later = Date().addingTimeInterval(time.hours * 3600)
+                state.clock = { later }
+                // It may come before Undo or not yet.
+                if hourlyCheck { state.checkOriginals() }
+                state.undoTrash()
+                guard time.canUndo else {
+                    #expect(state.history.isEmpty)
+                    #expect(FileManager.default.fileExists(atPath: trash.appendingPathComponent(url.lastPathComponent).path))
+                    state.checkOriginals()
+                    #expect(!EditBackup.exists(items[0].id))
+                    return
+                }
+                let back = try #require(state.history.first)
+                try await expectClean([back.currentURL])
+                try #require(state.hasEditBackup(back))
+                try EditBackup.restore(back.id, to: back.currentURL, expecting: EditBackup.fingerprint(back.currentURL))
+                #expect(try Data(contentsOf: back.currentURL) == before)
+            }
+        }
+
         /// One message that says what happened to every file.
         @Test func theResultIsHonest() async throws {
             let hidden = try picture("Order 1 card 4111 1111 1111 1111"), clean = try picture("Nothing special here")
