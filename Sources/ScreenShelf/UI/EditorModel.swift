@@ -30,10 +30,12 @@ struct TextEditing: Equatable {
 @Observable
 final class EditorModel {
     let item: HistoryItem
+    /// Where the image and the edits came from. Changes only if the file changes under the editor.
+    @ObservationIgnored private(set) var source: EditSource
     /// Source without edits (for an edited screenshot, the original from the backup).
-    let base: CGImage
-    let baseImage: NSImage
-    let properties: [CFString: Any]
+    private(set) var base: CGImage
+    private(set) var baseImage: NSImage
+    private(set) var properties: [CFString: Any]
     /// Size in pixels.
     let pixelSize: CGSize
     /// Pixels per screen point (2 on Retina).
@@ -146,18 +148,13 @@ final class EditorModel {
 
     init?(item: HistoryItem) {
         // Already edited: open the original with its previous edits, which stay changeable.
-        let previous: EditDocument?
-        let sourceURL: URL
-        if let original = EditBackup.originalURL(item.id), let saved = EditBackup.loadDocument(item.id) {
-            previous = saved
-            sourceURL = original
-        } else {
-            previous = nil
-            sourceURL = item.currentURL
-        }
-        guard let loaded = EditorRenderer.load(sourceURL) else { return nil }
+        // Changed by another app since then: open the file as it is now.
+        guard let source = EditBackup.source(item.id, item.currentURL),
+              let loaded = EditorRenderer.load(source.url) else { return nil }
+        let previous = source.document
 
         self.item = item
+        self.source = source
         base = loaded.image
         properties = loaded.properties
 
@@ -187,6 +184,48 @@ final class EditorModel {
 
     deinit {
         EditorRenderer.endSession()
+    }
+
+    // MARK: The file changed under the editor
+
+    /// Moves the edits made in this window onto the new version of the file.
+    /// false: they don't fit it (another size, or a crop or background that is already in the picture).
+    func adopt(_ new: EditSource) -> Bool {
+        let opened = source.document ?? EditDocument()
+        guard let loaded = EditorRenderer.load(new.url),
+              loaded.image.width == base.width, loaded.image.height == base.height,
+              new.document != nil || (opened.crop == nil && opened.background == nil)
+        else { return false }
+
+        // Edits that were there when the window opened are either in the new picture or in its own edits.
+        let before = Dictionary(opened.annotations.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
+        let now = Set(annotations.map(\.id))
+        var merged = (new.document?.annotations ?? []).filter { before[$0.id] == nil || now.contains($0.id) }
+        for annotation in annotations where before[annotation.id] != annotation {
+            if let index = merged.firstIndex(where: { $0.id == annotation.id }) {
+                merged[index] = annotation
+            } else {
+                merged.append(annotation)
+            }
+        }
+        if let document = new.document {
+            if crop == opened.crop { crop = document.crop }
+            if background == opened.background { background = document.background }
+        }
+        annotations = merged
+        source = new
+        base = loaded.image
+        properties = loaded.properties
+        baseImage = NSImage(cgImage: base, size: baseImage.size)
+        // Steps before this point belong to the old picture.
+        undoStack = []
+        redoStack = []
+        selectedID = nil
+        cropDraft = tool == .crop ? crop ?? fullRect : nil
+        patches = [:]
+        refreshPatches()
+        dirty = true
+        return true
     }
 
     // MARK: Find private info
@@ -665,6 +704,7 @@ final class EditorModel {
         rendering = true
         let input = Unchecked(value: (base, jobs))
         let unit = self.unit
+        let fingerprint = source.fingerprint
         Task {
             let output = await Task.detached(priority: .userInitiated) { () -> Unchecked<[(UUID, BlurPatch)]> in
                 let (image, work) = input.value
@@ -678,8 +718,11 @@ final class EditorModel {
                 }
                 return Unchecked(value: made)
             }.value
-            for (id, patch) in output.value {
-                self.patches[id] = patch
+            // The picture may have been replaced meanwhile (see adopt).
+            if fingerprint == self.source.fingerprint {
+                for (id, patch) in output.value {
+                    self.patches[id] = patch
+                }
             }
             self.rendering = false
             if self.renderAgain {

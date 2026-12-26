@@ -936,55 +936,143 @@ final class AppState {
     /// remembers the edits so they can be changed later, and copies the result to the clipboard.
     func finishEditing(_ model: EditorModel) {
         guard !model.saving else { return }
-        model.prepareForSave()
-        let current = history.first { $0.id == model.item.id } ?? model.item
-        guard model.dirty else {
-            closeEditor(model)
-            return
+        Task {
+            switch await saveEdits(model) {
+            case .unchanged:
+                closeEditor(model)
+            case let .saved(item):
+                closeEditor(model)
+                await refreshThumbnail(item)
+                copy(item)
+                shelf.show()
+            case .needsReview, .failed:
+                break
+            }
         }
+    }
+
+    enum EditResult {
+        case unchanged
+        /// The screenshot, or the copy next to it.
+        case saved(HistoryItem)
+        /// The file changed under the editor: the edits are on its new version now, not saved yet.
+        case needsReview
+        case failed
+    }
+
+    /// Never writes over a version of the file that the editor has not shown.
+    func saveEdits(_ model: EditorModel) async -> EditResult {
+        model.prepareForSave()
+        guard model.dirty else { return .unchanged }
         model.saving = true
+        defer { model.saving = false }
         model.errorText = nil
+        model.note = nil
+        let current = history.first { $0.id == model.item.id } ?? model.item
+        let url = current.currentURL
+        let document = model.document
+        let source = model.source
+        let input = Unchecked(value: (model.base, model.properties))
+        let unit = model.unit
+        do {
+            try await Task.detached(priority: .userInitiated) {
+                let (base, properties) = input.value
+                guard let image = EditorRenderer.render(base: base, document: document, unit: unit)
+                else { throw EditorRenderer.Failure.write }
+                try EditBackup.save(image, document: document, id: current.id, over: url,
+                                    source: source, properties: properties)
+            }.value
+            model.dirty = false
+            return .saved(current)
+        } catch EditBackup.Failure.changedOutside {
+            if let new = EditBackup.source(current.id, url), model.adopt(new) {
+                model.errorText = Phrase(
+                    "Скрин изменился, пока был открыт редактор. Твои правки перенесены на новую версию — проверь и сохрани ещё раз",
+                    "The screenshot changed while the editor was open. Your edits are now on the new version. Check them and save again"
+                )
+                return .needsReview
+            }
+            if FileManager.default.fileExists(atPath: url.path), let copy = await saveNextTo(current, model) {
+                model.dirty = false
+                shelf.showToast(Phrase("Скрин изменился в другой программе — твои правки сохранены рядом, в копии",
+                                       "The screenshot changed in another app — your edits are in a copy next to it"),
+                                symbol: "doc.on.doc")
+                return .saved(copy)
+            }
+        } catch {
+            Log.files.error("Edit failed: \(error.localizedDescription, privacy: .public)")
+        }
+        model.errorText = Phrase("Не получилось сохранить — скрин не изменён",
+                                 "Couldn’t save — screenshot unchanged")
+        return .failed
+    }
+
+    /// The edits don't fit the new version of the file, so both versions stay.
+    private func saveNextTo(_ item: HistoryItem, _ model: EditorModel) async -> HistoryItem? {
         let document = model.document
         let input = Unchecked(value: (model.base, model.properties))
         let unit = model.unit
-        Task {
-            let saved = await Task.detached(priority: .userInitiated) { () -> Bool in
-                let (base, properties) = input.value
-                do {
-                    try EditBackup.saveIfNeeded(current.id, from: current.currentURL)
-                    guard let image = EditorRenderer.render(base: base, document: document, unit: unit)
-                    else { return false }
-                    try EditorRenderer.write(image, over: current.currentURL, sourceProperties: properties)
-                    EditBackup.saveDocument(document, for: current.id)
-                    return true
-                } catch {
-                    return false
-                }
-            }.value
-            model.saving = false
-            guard saved else {
-                model.errorText = Phrase("Не получилось сохранить — скрин не изменён",
-                                         "Couldn’t save — screenshot unchanged")
-                return
-            }
-            closeEditor(model)
-            await refreshThumbnail(current)
-            copy(current)
-            shelf.show()
+        let url = item.currentURL
+        let encoded = await Task.detached(priority: .userInitiated) { () -> URL? in
+            let (base, properties) = input.value
+            guard let image = EditorRenderer.render(base: base, document: document, unit: unit) else { return nil }
+            return try? EditorRenderer.encode(image, nextTo: url, sourceProperties: properties)
+        }.value
+        guard let encoded else { return nil }
+        let destination = FileOrganizer.uniqueURL(
+            in: url.deletingLastPathComponent(), base: item.baseName + tr("-правки", "-edited"), ext: url.pathExtension
+        )
+        do {
+            try FileManager.default.moveItem(at: encoded, to: destination)
+        } catch {
+            try? FileManager.default.removeItem(at: encoded)
+            return nil
         }
+        // In the history at once, so the folder watcher doesn't take it for a new screenshot.
+        let made = HistoryItem(
+            originalName: destination.lastPathComponent, currentURL: destination, category: item.category,
+            app: item.app, date: Date(), isVideo: false, duration: nil
+        )
+        history.insert(made, at: 0)
+        history = HistoryStore.trimmed(history)
+        store.save(history)
+        return made
     }
 
     func hasEditBackup(_ item: HistoryItem) -> Bool {
         EditBackup.exists(item.id)
     }
 
+    /// Tests answer instead of the user.
+    @ObservationIgnored lazy var confirmRevert: (HistoryItem) -> Bool = { [unowned self] in askToRevert($0) }
+
     func restoreEdit(_ item: HistoryItem) {
+        let url = item.currentURL
+        let fingerprint = EditBackup.fingerprint(url)
+        if EditBackup.isChangedOutside(item.id, url), !confirmRevert(item) { return }
         do {
-            try EditBackup.restore(item.id, to: item.currentURL)
+            try EditBackup.restore(item.id, to: url, expecting: fingerprint)
             Task { await refreshThumbnail(item) }
         } catch {
             Log.files.error("Restore failed: \(error.localizedDescription, privacy: .public)")
+            shelf.showToast(Phrase("Не получилось вернуть — скрин не изменён", "Couldn’t revert — screenshot unchanged"),
+                            symbol: "exclamationmark.triangle")
         }
+    }
+
+    private func askToRevert(_ item: HistoryItem) -> Bool {
+        shelf.hold("dialog")
+        defer { shelf.release("dialog") }
+        NSApp.comeForward()
+        let alert = NSAlert()
+        alert.messageText = tr("Вернуть первый оригинал?", "Revert to the first original?")
+        alert.informativeText = tr(
+            "Скрин изменён в другой программе. Если вернуть оригинал, эти изменения пропадут.",
+            "This screenshot was changed in another app. Those changes will be lost if you revert."
+        )
+        alert.addButton(withTitle: tr("Отмена", "Cancel")).keyEquivalent = "\u{1b}"
+        alert.addButton(withTitle: tr("Вернуть", "Revert")).hasDestructiveAction = true
+        return alert.runModal() == .alertSecondButtonReturn
     }
 
     private func refreshThumbnail(_ item: HistoryItem) async {

@@ -12,13 +12,12 @@ enum Redactor {
     /// Hides private info and writes the result over the screenshot. Returns the number of hidden areas.
     static func apply(itemID: UUID, url: URL) throws -> Int {
         // Already edited: work with the original and add to its previous edits (as the editor does).
-        let original = EditBackup.originalURL(itemID)
-        let previous = original != nil ? EditBackup.loadDocument(itemID) : nil
-        let sourceURL = (previous != nil ? original : nil) ?? url
-        var document = previous ?? EditDocument()
+        // Changed by another app since then: work with the file as it is now.
+        guard let source = EditBackup.source(itemID, url) else { throw Failure.read }
+        var document = source.document ?? EditDocument()
 
-        guard let loaded = EditorRenderer.load(sourceURL),
-              let forOCR = Thumbnailer.cgImage(url: sourceURL, maxPixelSize: 3000)
+        guard let loaded = EditorRenderer.load(source.url),
+              let forOCR = Thumbnailer.cgImage(url: source.url, maxPixelSize: 3000)
         else { throw Failure.read }
         let base = loaded.image
         let size = CGSize(width: base.width, height: base.height)
@@ -42,9 +41,8 @@ enum Redactor {
 
         guard let image = EditorRenderer.render(base: base, document: document, unit: unit)
         else { throw Failure.render }
-        try EditBackup.saveIfNeeded(itemID, from: url)
-        try EditorRenderer.write(image, over: url, sourceProperties: loaded.properties)
-        EditBackup.saveDocument(document, for: itemID)
+        try EditBackup.save(image, document: document, id: itemID, over: url,
+                            source: source, properties: loaded.properties)
         return fresh.count
     }
 

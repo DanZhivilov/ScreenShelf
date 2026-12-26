@@ -11,7 +11,7 @@ struct Unchecked<Value>: @unchecked Sendable {
 }
 
 /// Everything done in the editor, so work can continue when it is reopened.
-struct EditDocument: Codable {
+struct EditDocument: Codable, Equatable {
     var annotations: [Annotation] = []
     var background: BeautyStyle?
     /// Crop (source pixels, Y axis down). nil means no crop.
@@ -207,7 +207,21 @@ enum EditorRenderer {
     enum Failure: Error { case write }
 
     /// Writes the image over the file: a temporary file first, then an atomic replace.
-    static func write(_ image: CGImage, over url: URL, sourceProperties: [CFString: Any]) throws {
+    /// beforeReplace gets the finished temporary file and can still stop everything.
+    static func write(_ image: CGImage, over url: URL, sourceProperties: [CFString: Any],
+                      beforeReplace: (URL) throws -> Void = { _ in }) throws {
+        let temp = try encode(image, nextTo: url, sourceProperties: sourceProperties)
+        do {
+            try beforeReplace(temp)
+            _ = try FileManager.default.replaceItemAt(url, withItemAt: temp)
+        } catch {
+            try? FileManager.default.removeItem(at: temp)
+            throw error
+        }
+    }
+
+    /// A hidden temporary file in the same folder and format.
+    static func encode(_ image: CGImage, nextTo url: URL, sourceProperties: [CFString: Any]) throws -> URL {
         let ext = url.pathExtension
         let type = UTType(filenameExtension: ext) ?? .png
         let temp = url.deletingLastPathComponent()
@@ -226,72 +240,6 @@ enum EditorRenderer {
             try? FileManager.default.removeItem(at: temp)
             throw Failure.write
         }
-        do {
-            _ = try FileManager.default.replaceItemAt(url, withItemAt: temp)
-        } catch {
-            try? FileManager.default.removeItem(at: temp)
-            throw error
-        }
-    }
-}
-
-/// Originals from before the first edit plus the edit "project", to restore or continue later.
-enum EditBackup {
-    private static var directory: URL {
-        AppFolder.url.appendingPathComponent("Originals", isDirectory: true)
-    }
-
-    private static func url(for id: UUID) -> URL {
-        directory.appendingPathComponent(id.uuidString)
-    }
-
-    private static func documentURL(for id: UUID) -> URL {
-        directory.appendingPathComponent(id.uuidString + ".json")
-    }
-
-    static func exists(_ id: UUID) -> Bool {
-        FileManager.default.fileExists(atPath: url(for: id).path)
-    }
-
-    /// The original, if the screenshot has been edited.
-    static func originalURL(_ id: UUID) -> URL? {
-        exists(id) ? url(for: id) : nil
-    }
-
-    /// Makes a copy only before the first edit, so the original is never overwritten.
-    static func saveIfNeeded(_ id: UUID, from source: URL) throws {
-        guard !exists(id) else { return }
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try FileManager.default.copyItem(at: source, to: url(for: id))
-    }
-
-    static func loadDocument(_ id: UUID) -> EditDocument? {
-        guard let data = try? Data(contentsOf: documentURL(for: id)) else { return nil }
-        return try? JSONDecoder().decode(EditDocument.self, from: data)
-    }
-
-    static func saveDocument(_ document: EditDocument, for id: UUID) {
-        guard let data = try? JSONEncoder().encode(document) else { return }
-        try? data.write(to: documentURL(for: id), options: .atomic)
-    }
-
-    /// Puts the original back in place of the current file and deletes the copy.
-    static func restore(_ id: UUID, to destination: URL) throws {
-        let temp = destination.deletingLastPathComponent()
-            .appendingPathComponent(".screenshelf-restore-\(UUID().uuidString)")
-            .appendingPathExtension(destination.pathExtension)
-        try FileManager.default.copyItem(at: url(for: id), to: temp)
-        do {
-            _ = try FileManager.default.replaceItemAt(destination, withItemAt: temp)
-        } catch {
-            try? FileManager.default.removeItem(at: temp)
-            throw error
-        }
-        remove(id)
-    }
-
-    static func remove(_ id: UUID) {
-        try? FileManager.default.removeItem(at: url(for: id))
-        try? FileManager.default.removeItem(at: documentURL(for: id))
+        return temp
     }
 }

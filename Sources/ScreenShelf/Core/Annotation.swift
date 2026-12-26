@@ -158,8 +158,8 @@ enum InkWidth: Int, CaseIterable, Identifiable {
 }
 
 /// A single edit. Coordinates are image pixels with the origin at the top left.
-struct Annotation: Identifiable, Codable {
-    enum Shape: Codable {
+struct Annotation: Identifiable, Codable, Equatable {
+    enum Shape: Codable, Equatable {
         /// Area and strength 0…1.
         case blur(CGRect, BlurKind, Double)
         case arrow(CGPoint, CGPoint)
