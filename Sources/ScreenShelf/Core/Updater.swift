@@ -1,7 +1,7 @@
 import Foundation
 import Security
 
-struct AvailableUpdate: Equatable, Sendable {
+struct AvailableUpdate: Codable, Equatable, Sendable {
     let version: String
     let url: URL
     /// Release notes: the body of the GitHub release.
@@ -96,6 +96,14 @@ enum Updater {
         guard isNewer(version, than: currentVersion),
               let asset = release.assets.first(where: { $0.name == assetName }) else { return nil }
         return AvailableUpdate(version: version, url: asset.browser_download_url, notes: release.body ?? "")
+    }
+
+    static let checkInterval: TimeInterval = 24 * 60 * 60
+
+    /// 0 means it's time. A date in the future means that the clock was set back, so it doesn't count.
+    static func untilNextCheck(last: Date?, now: Date = Date()) -> TimeInterval {
+        guard let last, last <= now else { return 0 }
+        return max(0, checkInterval - now.timeIntervalSince(last))
     }
 
     // MARK: Install

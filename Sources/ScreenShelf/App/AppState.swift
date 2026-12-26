@@ -340,38 +340,75 @@ final class AppState {
     private enum UpdateKeys {
         static let skipped = "skippedUpdateVersion"
         static let remindAfter = "updateRemindAfter"
+        static let lastCheck = "lastUpdateCheck"
+        static let found = "foundUpdate"
     }
 
     @ObservationIgnored private var updateScheduler: NSBackgroundActivityScheduler?
 
-    /// Once a day through the system scheduler (macOS picks a convenient moment).
+    /// Once a day, however often the app is opened.
     func startUpdateChecks() {
         updateScheduler?.invalidate()
         updateScheduler = nil
         guard !isDeveloperBuild, AppProfile.isReal, checkUpdates else { return }
 
-        Task { await checkForUpdates() }
+        restoreFoundUpdate()
+        if let update = availableUpdate, untilNextUpdateCheck() > 0, shouldRemind(about: update) { showUpdateWindow() }
+        Task {
+            await checkForUpdatesIfDue()
+            scheduleUpdateCheck()
+        }
+    }
 
+    /// Through the system scheduler: macOS picks a convenient moment.
+    private func scheduleUpdateCheck() {
+        updateScheduler?.invalidate()
+        updateScheduler = nil
+        guard checkUpdates else { return }
+        // Still due after a check: there was no connection, so try again in an hour.
+        let wait = untilNextUpdateCheck()
         let scheduler = NSBackgroundActivityScheduler(identifier: "com.daniil.screenshelf.updatecheck")
-        scheduler.repeats = true
-        scheduler.interval = 24 * 60 * 60
-        scheduler.tolerance = 60 * 60
+        scheduler.repeats = false
+        scheduler.interval = wait > 0 ? max(60, wait) : 60 * 60
+        scheduler.tolerance = scheduler.interval / 20
         scheduler.qualityOfService = .utility
         scheduler.schedule { completion in
             Task { @MainActor in
-                await AppState.shared.checkForUpdates()
+                await AppState.shared.checkForUpdatesIfDue()
                 completion(.finished)
+                AppState.shared.scheduleUpdateCheck()
             }
         }
         updateScheduler = scheduler
     }
 
+    private func untilNextUpdateCheck(now: Date = Date()) -> TimeInterval {
+        Updater.untilNextCheck(last: UserDefaults.standard.object(forKey: UpdateKeys.lastCheck) as? Date, now: now)
+    }
+
+    func checkForUpdatesIfDue(now: Date = Date()) async {
+        guard untilNextUpdateCheck(now: now) == 0 else { return }
+        await checkForUpdates(now: now)
+    }
+
+    /// The update found earlier stays in the menu after a relaunch, without asking GitHub again.
+    func restoreFoundUpdate(currentVersion: String = Updater.currentVersion) {
+        availableUpdate = UserDefaults.standard.data(forKey: UpdateKeys.found)
+            .flatMap { try? JSONDecoder().decode(AvailableUpdate.self, from: $0) }
+            .flatMap { Updater.isNewer($0.version, than: currentVersion) ? $0 : nil }
+    }
+
+    /// Tests answer instead of GitHub.
+    @ObservationIgnored var fetchLatest: () async throws -> AvailableUpdate? = { try await Updater.checkLatest() }
+
     /// manual: the user clicked "Check". alertIfNone: answer with an alert (from the menu)
     /// instead of a status line (in Settings).
-    func checkForUpdates(manual: Bool = false, alertIfNone: Bool = false) async {
+    func checkForUpdates(manual: Bool = false, alertIfNone: Bool = false, now: Date = Date()) async {
         if manual { updateStatus = Phrase("Проверяю…", "Checking…") }
         do {
-            let update = try await Updater.checkLatest()
+            let update = try await fetchLatest()
+            UserDefaults.standard.set(now, forKey: UpdateKeys.lastCheck)
+            UserDefaults.standard.set(try? JSONEncoder().encode(update), forKey: UpdateKeys.found)
             availableUpdate = update
             if manual {
                 updateStatus = update == nil ? Phrase("У тебя последняя версия", "You’re up to date") : nil
@@ -388,6 +425,8 @@ final class AppState {
             }
         } catch {
             DebugLog.write("update check failed: \(error)")
+            // Without a connection nothing was asked, so the check of the day is still ahead.
+            if case Updater.CheckError.badResponse = error { UserDefaults.standard.set(now, forKey: UpdateKeys.lastCheck) }
             if manual {
                 updateStatus = Phrase("Не получилось проверить — нет интернета?", "Couldn’t check — are you offline?")
                 if alertIfNone {
