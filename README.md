@@ -128,6 +128,7 @@ A short welcome then helps you take the first screenshot. Only new screenshots a
 - **Feedback is up to you.** ScreenShelf only opens Telegram or GitHub with your text filled in, plus the app and macOS versions. You press Send yourself.
 - **Private data stays out of file names.** Card numbers, phones, emails, amounts and tokens are filtered out. Detection is automatic and can miss something, so check before you share.
 - **Updates are verified.** An update is installed only if it's signed with the same certificate as your current version.
+- **Originals don’t outlive deleted screenshots.** The version from before edits and blur stays on your Mac so you can go back to it. When you delete the screenshot, its original is erased when ScreenShelf quits or within about a day. If ScreenShelf can’t find a screenshot, Settings → Screenshots shows its original and lets you delete it.
 - **No third-party code.** Only Apple frameworks.
 
 Found a vulnerability? See [SECURITY.md](SECURITY.md).
@@ -180,7 +181,39 @@ In the same folder where macOS saves them. To change it, open ScreenShelf Settin
 Yes. Right-click the screenshot → Restore Original Name.
 
 **How do I uninstall it?**
-Quit ScreenShelf from the menu bar and move it from Applications to the Trash. Your screenshots stay where they are. The history and backups of edited originals are in `~/Library/Application Support/ScreenShelf`.
+Quit it, move it to the Trash and clear its data. See [Uninstall](#uninstall) for every step.
+
+## Uninstall
+
+1. If you turned on **Open at login** in ScreenShelf Settings → General, turn it off.
+2. Quit ScreenShelf from the menu bar and move it from Applications to the Trash.
+3. Delete its data. In Finder, press <kbd>⌘</kbd><kbd>⇧</kbd><kbd>G</kbd> and paste each path:
+
+| Path | What is there |
+|---|---|
+| `~/Library/Application Support/ScreenShelf` | History and originals of edited screenshots |
+| `~/Library/Preferences/com.daniil.screenshelf.plist` | Settings |
+| `~/Library/Caches/com.daniil.screenshelf` | Cache, including update checks |
+| `~/Library/HTTPStorages/com.daniil.screenshelf` | Network data of update checks |
+
+Or do step 3 in Terminal:
+
+```bash
+defaults delete com.daniil.screenshelf
+rm -rf ~/Library/Application\ Support/ScreenShelf ~/Library/Caches/com.daniil.screenshelf ~/Library/HTTPStorages/com.daniil.screenshelf
+```
+
+Your screenshots stay where they are, with their current names. Without the originals you can’t remove blur or undo edits, so revert the screenshots you need first.
+
+**The screenshots folder.** If you picked a folder in ScreenShelf, macOS keeps saving new screenshots there. To change it, press <kbd>⌘</kbd><kbd>⇧</kbd><kbd>5</kbd> → Options → Save to. To go back to the Desktop, paste this in Terminal:
+
+```bash
+defaults delete com.apple.screencapture location
+defaults delete com.apple.screencapture location-screenshot
+defaults delete com.apple.screencapture location-screenrecording
+```
+
+It’s fine if some of these lines say that the setting doesn’t exist.
 
 ## Build from source
 
