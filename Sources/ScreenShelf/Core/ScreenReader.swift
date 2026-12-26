@@ -11,6 +11,7 @@ enum ScreenReader {
 
     /// The top of a window with its title, tabs and the name of a chat, in points.
     private static let headerHeight: CGFloat = 130
+    private static let profileHeight: CGFloat = 230
 
     static func read(_ url: URL, lines: [OCRLine], windows: [ScreenWindow], frontApp: AppInfo?) async -> Result {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
@@ -23,8 +24,12 @@ enum ScreenReader {
             // Where it was taken is unknown, so only the picture itself counts.
             let dpi = (info[kCGImagePropertyDPIWidth] as? Double) ?? 72
             let size = CGSize(width: width / max(1, dpi / 72), height: height / max(1, dpi / 72))
-            let window = WindowText(lines: place(lines, in: CGRect(origin: .zero, size: size)),
+            var window = WindowText(lines: place(lines, in: CGRect(origin: .zero, size: size)),
                                     width: size.width, height: size.height, showsTop: false)
+            if frontApp?.short == "telegram" {
+                window.visible = CGRect(origin: .zero, size: size)
+                window.color = colors(url, frame: CGRect(origin: .zero, size: size), origin: .zero)
+            }
             return Result(app: frontApp, subject: SubjectFinder.subject(app: frontApp?.short, in: window))
         }
         guard let main = MainWindow.find(in: area, windows: windows, frontApp: frontApp) else {
@@ -42,9 +47,12 @@ enum ScreenReader {
         }
 
         var isActiveTab: (@Sendable (CGRect) -> Bool)?
+        let isTelegram = main.app.short == "telegram"
         // No text at all: a photo, or Low Power Mode, where reading is off.
-        if showsTop, !lines.isEmpty {
-            let strip = CGRect(x: visible.minX, y: visible.minY, width: visible.width, height: min(headerHeight, visible.height))
+        if showsTop || isTelegram, !lines.isEmpty {
+            // The name in a Telegram profile is lower, under the picture.
+            let height = isTelegram ? profileHeight : headerHeight
+            let strip = CGRect(x: visible.minX, y: visible.minY, width: visible.width, height: min(height, visible.height))
             if let image = crop(source, strip, frame: frame, pixelWidth: width) {
                 let header = place(await OCRService.recognizeHeader(image), in: strip).filter { line in
                     !main.covers.contains { $0.contains(CGPoint(x: line.frame.midX, y: line.frame.midY)) }
@@ -64,11 +72,25 @@ enum ScreenReader {
                 }
             }
         }
-        let window = WindowText(
+        var window = WindowText(
             lines: own.map { WindowText.Line(text: $0.text, frame: $0.frame.offsetBy(dx: -main.bounds.minX, dy: -main.bounds.minY)) },
             width: main.bounds.width, height: main.bounds.height, showsTop: showsTop, isActiveTab: isActiveTab
         )
+        if isTelegram, !lines.isEmpty {
+            window.visible = visible.offsetBy(dx: -main.bounds.minX, dy: -main.bounds.minY)
+            window.color = colors(url, frame: frame, origin: main.bounds.origin)
+        }
         return Result(app: main.app, subject: SubjectFinder.subject(app: main.app.short, in: window))
+    }
+
+    /// Colors of the picture by points of the window, from a small copy.
+    private static func colors(_ url: URL, frame: CGRect, origin: CGPoint) -> (@Sendable (CGPoint) -> PixelColor?)? {
+        guard let small = Thumbnailer.cgImage(url: url, maxPixelSize: 1200), let image = redrawn(small) else { return nil }
+        let pixels = PixelSampler(image), scale = CGFloat(image.width) / frame.width
+        return { point in
+            pixels.color(CGPoint(x: (point.x + origin.x - frame.minX) * scale, y: (point.y + origin.y - frame.minY) * scale))
+                .map { PixelColor(red: Int($0[0]), green: Int($0[1]), blue: Int($0[2])) }
+        }
     }
 
     /// The whole picture in screen points.
@@ -97,11 +119,15 @@ enum ScreenReader {
                             width: rect.width * scale, height: rect.height * scale).integral
         guard pixels.width > 20, pixels.height > 20,
               let image = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCache: false] as CFDictionary),
-              let part = image.cropping(to: pixels),
-              let context = CGContext(data: nil, width: part.width, height: part.height, bitsPerComponent: 8, bytesPerRow: 0,
+              let part = image.cropping(to: pixels) else { return nil }
+        // A cropped image keeps the whole original in memory, so draw a small copy.
+        return redrawn(part)
+    }
+
+    private static func redrawn(_ part: CGImage) -> CGImage? {
+        guard let context = CGContext(data: nil, width: part.width, height: part.height, bitsPerComponent: 8, bytesPerRow: 0,
                                       space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        // A cropped image keeps the whole original in memory, so draw a small copy.
         context.draw(part, in: CGRect(x: 0, y: 0, width: part.width, height: part.height))
         return context.makeImage()
     }
@@ -124,7 +150,7 @@ private struct PixelSampler: Sendable {
         return zip(first, second).allSatisfy { abs(Int($0) - Int($1)) <= 5 }
     }
 
-    private func color(_ point: CGPoint) -> [UInt8]? {
+    func color(_ point: CGPoint) -> [UInt8]? {
         let x = Int(point.x), y = Int(point.y)
         guard x >= 0, y >= 0, x < width, y < height, data.count >= rowBytes * height else { return nil }
         let start = y * rowBytes + x * 4

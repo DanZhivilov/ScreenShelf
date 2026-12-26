@@ -16,6 +16,11 @@ enum Namer {
     static let chat = Phrase("чат", "chat-with")
     static let conversation = Phrase("переписка", "conversation")
     static let profile = Phrase("профиль", "profile")
+    static let group = Phrase("группа", "group")
+    static let channel = Phrase("канал", "channel")
+    static let settings = Phrase("настройки", "settings")
+    /// A chat without a name.
+    static let bareChat = Phrase("чат", "chat")
     static let recording = Phrase("запись", "recording")
 
     static func baseName(_ input: NameInput) -> String {
@@ -29,13 +34,18 @@ enum Namer {
         }
         let cleanedApp = sanitize(input.appShort ?? "")
         let app = cleanedApp.isEmpty ? fallbackApp.text(in: input.language) : cleanedApp
+        func named(_ kind: Phrase, _ name: String?) -> String {
+            limit([app, kind.text(in: input.language)] + fileTitle(name ?? "").split(separator: "-").map(String.init))
+        }
         switch input.subject {
         case .chat(let name?) where !fileTitle(name).isEmpty:
-            return limit([app, chat.text(in: input.language)] + fileTitle(name).split(separator: "-").map(String.init))
+            return named(chat, name)
         case .chat:
-            return limit([app, conversation.text(in: input.language)])
-        case .profile(let name):
-            return limit([app, profile.text(in: input.language)] + fileTitle(name ?? "").split(separator: "-").map(String.init))
+            return named(app == "telegram" ? bareChat : conversation, nil)
+        case .profile(let name): return named(profile, name)
+        case .group(let name): return named(group, name)
+        case .channel(let name): return named(channel, name)
+        case .settings: return named(settings, nil)
         case .title(let title) where !fileTitle(title).isEmpty:
             return limit([app] + fileTitle(title).split(separator: "-").map(String.init))
         default:

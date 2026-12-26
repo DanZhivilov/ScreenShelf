@@ -116,7 +116,7 @@ struct HistoryItem: Codable, Identifiable, Equatable, Sendable {
     private static func chat(in base: String, app: String) -> String? {
         guard AppKind(app) == .messenger, base.hasPrefix(app + "-") else { return nil }
         let rest = String(base.dropFirst(app.count + 1))
-        let isChat = [Namer.chat, Namer.profile, Namer.conversation].contains { phrase in
+        let isChat = [Namer.chat, Namer.profile, Namer.group, Namer.channel, Namer.settings, Namer.bareChat, Namer.conversation].contains { phrase in
             [phrase.ru, phrase.en].contains { rest == $0 || rest.hasPrefix($0 + "-") }
         }
         return isChat ? spaced(rest) : nil

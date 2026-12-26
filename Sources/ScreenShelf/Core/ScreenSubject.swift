@@ -7,6 +7,11 @@ enum ScreenSubject: Equatable, Sendable {
     case chat(String?)
     /// A page about a person, group or channel in a messenger. nil: the name is private or isn't clear.
     case profile(String?)
+    /// Telegram tells groups and channels from chats with people.
+    case group(String?)
+    case channel(String?)
+    /// Settings of a messenger.
+    case settings
     /// A page, document, file or window title.
     case title(String)
 }
@@ -25,6 +30,12 @@ struct WindowText: Sendable {
     var showsTop: Bool
     /// The active browser tab has the same color as the toolbar under it.
     var isActiveTab: (@Sendable (CGRect) -> Bool)?
+    /// The part of the window that is in the picture. nil: all of it.
+    var visible: CGRect?
+    /// The color of a point of the window. Only Telegram needs it.
+    var color: (@Sendable (CGPoint) -> PixelColor?)?
+
+    var visibleFrame: CGRect { visible ?? CGRect(x: 0, y: 0, width: width, height: height) }
 }
 
 enum AppKind: Sendable {
@@ -59,6 +70,7 @@ enum SubjectFinder {
     static func subject(app: String?, in window: WindowText, userName: String = NSUserName()) -> ScreenSubject? {
         var window = window
         window.lines = withoutShelf(window.lines)
+        if app == "telegram" { return TelegramFinder.subject(in: window) }
         switch AppKind(app) {
         case .messenger: return chatName(in: window).map { .chat($0) } ?? profile(in: window) ?? .chat(nil)
         case .browser: return pageTitle(in: window, app: app).map(ScreenSubject.title)
@@ -73,19 +85,20 @@ enum SubjectFinder {
     // MARK: Messengers
 
     /// The line under a chat name: when the person was online, how many members a group has.
-    private static let status = #/(?i)^\W{0,3}(был[аи]?(\(-?а\))?\s|в сети|онлайн|online|last seen|active\s|печата(ет|ют)|typing|запис\w+ (голос|видео)|recording|\d[\d\s.,]*[KMКМ]?\s?(участник|подписчик|member|subscriber|online|в сети|human|people)|данные (контакта|группы)|(click|tap|select) here for|нажмите.*(контакт|групп)|бот$|bot$|сервисные уведомления|service notifications|contact info|group info|недавно|recently)/#
+    static let status = #/(?i)^\W{0,3}(был[аи]?(\(-?а\))?\s|в сети|онлайн|online|last seen|active\s|печата(ет|ют)|typing|запис\w+ (голос|видео)|recording|\d[\d\s.,]*[KMКМ]?\s?(участник|подписчик|member|subscriber|online|в сети|human|people)|данные (контакта|группы)|(click|tap|select) here for|нажмите.*(контакт|групп)|бот$|bot$|сервисные уведомления|service notifications|contact info|group info|недавно|recently)/#
     /// The empty message field at the bottom.
-    private static let composer = #/(?i)^\W{0,3}(сообщение|message|imessage|введите сообщение|напишите сообщение|написать сообщение|type a message|write a message|текстовое сообщение|sms|broadcast|комментарий|comment)\W{0,4}$/#
+    static let composer = #/(?i)^\W{0,3}(сообщение|message|imessage|введите сообщение|напишите сообщение|написать сообщение|type a message|write a message|текстовое сообщение|sms|broadcast|комментарий|comment)\W{0,4}$/#
     /// Slack and Discord name the chat right in the field: "Message #design".
     private static let addressedComposer = #/(?i)^\W{0,3}(?:message|сообщение для|написать в|написать|отправить сообщение в|отправить сообщение|jot something down in)\s+(?<name>[#@]?\s?\S.*)$/#
 
-    private static func chatName(in window: WindowText) -> String? {
-        let bottom = window.lines.filter { $0.frame.midY > window.height - 130 }
+    /// right: only the lines next to the list of chats, if it is known where the list ends.
+    static func chatName(in window: WindowText, right: [Line]? = nil) -> String? {
+        let bottom = (right ?? window.lines).filter { $0.frame.midY > window.height - 130 }
         for line in bottom {
             if let match = line.text.firstMatch(of: addressedComposer), let name = cleanChat(String(match.output.name)) { return name }
         }
         guard window.showsTop else { return nil }
-        let header = window.lines.filter { $0.frame.midY < 84 }.sorted { $0.frame.minY < $1.frame.minY }
+        let header = (right ?? window.lines).filter { $0.frame.midY < 84 && isWhole($0.frame, in: window) }.sorted { $0.frame.minY < $1.frame.minY }
 
         // The surest sign: a name with a status right below it.
         for line in header where line.text.contains(status) {
@@ -115,11 +128,11 @@ enum SubjectFinder {
     /// Captions of the fields in a profile: a person, a group or a channel.
     private static let profileField = #/(?i)^\W{0,3}(телефон|мобильный|моб\.?|phone|mobile|имя пользователя|username|о себе|bio|about|день рождения|дата рождения|birthday|date of birth|описание|description|ссылка|ссылка-приглашение|link|invite link|share link|общие группы|groups in common|общие медиа|shared media)\W{0,3}$/#
     /// What may be under the name instead of a status.
-    private static let contact = #/^(\+?\d[\d\s()\-]{6,}|@\w+)$/#
+    static let contact = #/^(\+?\d[\d\s()\-]{6,}|@\w+)$/#
 
     /// A name in large letters with a status right below it, and the fields of a profile further down.
     /// Without the fields it may be a row in the list of chats.
-    private static func profile(in window: WindowText) -> ScreenSubject? {
+    static func profile(in window: WindowText) -> ScreenSubject? {
         let fields = window.lines.filter { $0.text.contains(profileField) }
         guard !fields.isEmpty else { return nil }
         for line in window.lines.sorted(by: { $0.frame.minY < $1.frame.minY })
@@ -138,7 +151,13 @@ enum SubjectFinder {
         return nil
     }
 
-    private static func cleanChat(_ text: String) -> String? {
+    /// Not cut by the side of the picture: a part of a name is another name.
+    static func isWhole(_ frame: CGRect, in window: WindowText) -> Bool {
+        guard let visible = window.visible else { return true }
+        return frame.minX > visible.minX + 3 && frame.maxX < visible.maxX - 3 && frame.minY > visible.minY + 0.5
+    }
+
+    static func cleanChat(_ text: String) -> String? {
         let words = ["чаты", "chats", "поиск", "search", "все", "all", "изменить", "edit", "закреплённое сообщение", "pinned message",
                      "контакты", "contacts", "звонки", "calls", "настройки", "settings", "сообщения", "messages", "избранные", "непрочитанные",
                      "unread", "groups", "группы", "threads", "треды", "канал", "channel", "home", "главная", "whatsapp", "telegram", "slack", "discord"]

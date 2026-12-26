@@ -18,8 +18,13 @@ struct NamerTests {
     @Test func chatNames() {
         #expect(name(app: "telegram", .chat("Артём")) == "telegram-чат-Артём")
         #expect(name(app: "telegram", .chat("Design Team"), .english) == "telegram-chat-with-Design-Team")
-        #expect(name(app: "telegram", .chat(nil)) == "telegram-переписка")
-        #expect(name(app: "telegram", .chat("🎸")) == "telegram-переписка")
+        #expect(name(app: "telegram", .chat(nil)) == "telegram-чат")
+        #expect(name(app: "telegram", .chat(nil), .english) == "telegram-chat")
+        #expect(name(app: "whatsapp", .chat(nil)) == "whatsapp-переписка")
+        #expect(name(app: "telegram", .group("Соседи")) == "telegram-группа-Соседи")
+        #expect(name(app: "telegram", .channel("City News"), .english) == "telegram-channel-City-News")
+        #expect(HistoryItem.title(fromBase: "telegram-группа-Соседи", app: "telegram", language: .russian) == "Telegram, группа Соседи")
+        #expect(name(app: "telegram", .chat("🎸")) == "telegram-чат")
     }
 
     @Test func profileNames() {

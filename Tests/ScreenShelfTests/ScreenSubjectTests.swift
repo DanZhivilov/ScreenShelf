@@ -69,7 +69,7 @@ import Testing
         #expect(subject("telegram", chatList + profile("Артём")) == .profile("Артём"))
         #expect(subject("telegram", profile("Anna Smith", status: "last seen recently", title: "Info",
                                             labels: ["mobile", "username", "bio"])) == .profile("Anna Smith"))
-        #expect(subject("telegram", chatList + profile("Дача", status: "12 участников", labels: ["описание", "ссылка"])) == .profile("Дача"))
+        #expect(subject("telegram", chatList + profile("Дача", status: "12 участников", labels: ["описание", "ссылка"])) == .group("Дача"))
         // Only the profile is in the picture, without the top of the window.
         #expect(subject("telegram", profile("Артём").filter { $0.frame.minY > 100 }, top: false) == .profile("Артём"))
         // A phone or a username instead of a status.
@@ -90,7 +90,8 @@ import Testing
 
     @Test func chatIsNotAProfile() {
         // The profile is open next to the chat: the chat is still the main thing.
-        #expect(subject("telegram", chatList + openChat + profile("Артём").filter { $0.frame.minY > 100 }) == .chat("Артём"))
+        let column = profile("Артём").filter { $0.frame.minY > 100 }.map { WindowText.Line(text: $0.text, frame: $0.frame.offsetBy(dx: 450, dy: 0)) }
+        #expect(subject("telegram", chatList + openChat + column, width: 1200) == .chat("Артём"))
         // "typing" in the list of chats, and words from a profile in a message.
         let typing = chatList + [line("печатает…", 72, 130), line("телефон", 340, 400), line("о себе", 340, 440)]
         #expect(subject("telegram", typing) == .chat(nil))
