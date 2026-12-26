@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.14.2
+## 2.14.2 (2026-12-26)
 
 - Fixed: the original of a blurred or edited screenshot stayed on the Mac after the screenshot was deleted. Now it is erased when ScreenShelf quits or within about a day, also for screenshots deleted in Finder.
 - A deleted screenshot can be restored for a day, together with its original, until you quit ScreenShelf.
@@ -16,18 +16,18 @@
 - Screenshots of profiles in other messengers are named after the person or group.
 - README explains how to uninstall ScreenShelf completely.
 
-## 2.14.1
+## 2.14.1 (2026-12-26)
 
 - Fixed: markup added in another app, like Preview, was lost after Hide Private Info or another edit in ScreenShelf. The new version of the file is now the base for your edits.
 - Fixed: Quit and Install Update closed the editor without asking. Now you can save your edits, discard them or cancel.
 - If a screenshot changes while its editor is open, your edits move to the new version and you can check them before saving. If they don’t fit, they are saved as a copy.
 - Revert to Original asks first if the screenshot was changed in another app.
 
-## 2.14
+## 2.14 (2026-12-25)
 
 - New Feedback tab in Settings: write a suggestion or report a problem, then send it in Telegram or on GitHub. Also in the menu as Send Feedback.
 
-## 2.13.1
+## 2.13.1 (2026-12-25)
 
 - Names come from what is open in the main window: the chat, the page title, the file or folder. Words from the macOS menu, chat lists and the shelf no longer get into names.
 - Similar screenshots of the same screen get the same name with a number.
@@ -37,7 +37,7 @@
 - Hide Private Info covers private data with a mosaic that is easy to see on light and dark backgrounds. Nothing of the text is left under it.
 - Fixed: amounts in tenge were sometimes not hidden.
 
-## 2.13
+## 2.13 (2026-12-25)
 
 - New installer: open ScreenShelf.dmg and drag the app to Applications.
 - New welcome in three short steps, with Open at Login, the screenshots folder and your first screenshot.
@@ -52,7 +52,7 @@
 - Fixed: history could be cleared when the screenshots folder was moved or access to it was lost.
 - Fixed: a damaged history file is now kept as a copy instead of being overwritten.
 
-## 2.12
+## 2.12 (2026-12-24)
 
 - Works on a Mac in any language and with custom screenshot names.
 - Reads text in every language macOS can recognize, including Chinese, Japanese, Korean and Arabic.
@@ -62,23 +62,23 @@
 - Settings and other windows always open in front of everything else.
 - History is kept when the drive with your screenshots is disconnected.
 
-## 2.11
+## 2.11 (2026-12-23)
 
 - The very first screenshot after installation gets a proper name: text recognition is prepared during the welcome window.
 - Releases use the hardened runtime and no longer contain build paths. The download is about 30% smaller.
 - The installer verifies the app's signature before installing.
 - Installer and instructions are in English.
 
-## 2.10
+## 2.10 (2026-12-23)
 
 - English interface. Switch the language in Settings → General, no restart needed.
 
-## 2.9
+## 2.9 (2026-12-21)
 
 - New Liquid Glass design, smoother shelf and clearer screenshot names.
 - Redesigned History, Settings and editor.
 
-## 2.8
+## 2.8 (2026-12-19)
 
 - Keep screenshots on top of other windows, search by text, History, Hide Private Info, translation, GIFs from recordings, color picker, keyboard control and Finder Services.
 
