@@ -43,8 +43,7 @@ import Testing
     }
 
     /// Through text recognition, as on a real screenshot. The whole amount is covered.
-    /// One after another: many recognitions at once can block each other.
-    @Test func coveredOnAPicture() throws {
+    @Test func coveredOnAPicture() async throws {
         for amount in ["£450.00", "¥12,000", "€1,250.00", "₹1,250.00", "₩35,000", "₪80.50", "₱999.00", "₦4,500", "₸5 000", "₺750"] {
             let bitmap = try #require(NSBitmapImageRep(
                 bitmapDataPlanes: nil, pixelsWide: 900, pixelsHigh: 200, bitsPerSample: 8, samplesPerPixel: 4,
@@ -57,7 +56,7 @@ import Testing
             NSRect(x: 0, y: 0, width: 900, height: 200).fill()
             ("Total: \(amount)" as NSString).draw(at: NSPoint(x: 60, y: 80), withAttributes: font)
             NSGraphicsContext.restoreGraphicsState()
-            let rects = Redactor.sensitiveRects(in: try #require(bitmap.cgImage), pixelSize: CGSize(width: 900, height: 200))
+            let rects = try await Redactor.sensitiveRects(in: try #require(bitmap.cgImage), pixelSize: CGSize(width: 900, height: 200))
             #expect(rects.count == 1, "\(amount)")
             #expect((rects.first?.width ?? 0) > (amount as NSString).size(withAttributes: font).width * 0.85, "\(amount)")
         }

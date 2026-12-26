@@ -76,10 +76,10 @@ extension SharedStateTests {
             AppFolder.url.appendingPathComponent("Originals/\(id.uuidString)\(suffix)")
         }
 
-        @Test func hidePrivateInfoKeepsOutsideMarkup() throws {
+        @Test func hidePrivateInfoKeepsOutsideMarkup() async throws {
             try edit()
             try markUpOutside()
-            #expect(try Redactor.apply(itemID: id, url: url) > 0)
+            #expect(try await Redactor.apply(itemID: id, url: url) > 0)
             #expect(try isBlue(current()))
         }
 
@@ -214,7 +214,7 @@ extension SharedStateTests {
             let model = try #require(EditorModel(item: item))
             model.annotations.append(arrow())
             model.dirty = true
-            let hidden = try Redactor.apply(itemID: id, url: url)
+            let hidden = try await Redactor.apply(itemID: id, url: url)
             #expect(hidden > 0)
             guard case .needsReview = await AppState.shared.saveEdits(model) else { Issue.record("saved without showing"); return }
             #expect(model.annotations.count == hidden + 1)

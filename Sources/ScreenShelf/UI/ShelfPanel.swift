@@ -244,6 +244,7 @@ final class ShelfController {
     }
 
     func show() {
+        guard AppProfile.hasInterface else { return }
         AppState.shared.pruneMissing()
         if let panel {
             panel.orderFrontRegardless()

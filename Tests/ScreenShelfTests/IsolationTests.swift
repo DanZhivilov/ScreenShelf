@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Testing
 @testable import ScreenShelf
 
@@ -36,6 +36,12 @@ import Testing
         ScreencaptureSettings.save(to: URL(fileURLWithPath: "/tmp/never"))
         ScreencaptureSettings.saveAsFiles()
         #expect(ScreencaptureSettings.current() == before)
+    }
+
+    @Test func clipboardAndScreenAreLeftAlone() {
+        #expect(AppProfile.pasteboard.name != NSPasteboard.general.name)
+        AppState.shared.shelf.show()
+        #expect(!AppState.shared.shelf.isVisible)
     }
 
     @Test func shortcutsAndLoginItemStayWithTheRealApp() {

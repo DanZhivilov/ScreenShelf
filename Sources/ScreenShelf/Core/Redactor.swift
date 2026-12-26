@@ -10,7 +10,7 @@ enum Redactor {
     enum Failure: Error { case read, render }
 
     /// Hides private info and writes the result over the screenshot. Returns the number of hidden areas.
-    static func apply(itemID: UUID, url: URL) throws -> Int {
+    static func apply(itemID: UUID, url: URL) async throws -> Int {
         // Already edited: work with the original and add to its previous edits (as the editor does).
         // Changed by another app since then: work with the file as it is now.
         guard let source = EditBackup.source(itemID, url) else { throw Failure.read }
@@ -26,7 +26,7 @@ enum Redactor {
             if case let .blur(rect, _, _) = annotation.shape { return rect.standardized }
             return nil
         }
-        let fresh = sensitiveRects(in: forOCR, pixelSize: size).filter { rect in
+        let fresh = try await sensitiveRects(in: forOCR, pixelSize: size).filter { rect in
             !existing.contains { $0.contains(CGPoint(x: rect.midX, y: rect.midY)) }
         }
         guard !fresh.isEmpty else { return 0 }
@@ -47,7 +47,15 @@ enum Redactor {
     }
 
     /// Areas with private data, in pixels of an image of pixelSize (origin at the top left).
-    static func sensitiveRects(in image: CGImage, pixelSize: CGSize) -> [CGRect] {
+    /// Throws if the text could not be read: that must not look like "nothing private here".
+    static func sensitiveRects(in image: CGImage, pixelSize: CGSize) async throws -> [CGRect] {
+        let input = Unchecked(value: image)
+        return try await RecognitionQueue.shared.run(timeout: 60) {
+            try findRects(in: input.value, pixelSize: pixelSize)
+        }
+    }
+
+    private static func findRects(in image: CGImage, pixelSize: CGSize) throws -> [CGRect] {
         let request = VNRecognizeTextRequest()
         RecognitionLanguages.configure(request)
         // Digits matter more than words: autocorrection could "fix" a number.
@@ -57,7 +65,7 @@ enum Redactor {
             try handler.perform([request])
         } catch {
             Log.ocr.error("Redact OCR failed: \(error.localizedDescription, privacy: .public)")
-            return []
+            throw error
         }
 
         var rects: [CGRect] = []

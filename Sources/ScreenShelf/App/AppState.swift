@@ -851,7 +851,7 @@ final class AppState {
 
     func copyFiles(_ items: [HistoryItem]) {
         guard !items.isEmpty else { return }
-        let pasteboard = NSPasteboard.general
+        let pasteboard = AppProfile.pasteboard
         pasteboard.clearContents()
         pasteboard.writeObjects(items.map { $0.currentURL as NSURL })
     }
@@ -872,7 +872,7 @@ final class AppState {
     }
 
     func copy(_ item: HistoryItem) {
-        let pasteboard = NSPasteboard.general
+        let pasteboard = AppProfile.pasteboard
         pasteboard.clearContents()
         if !item.isVideo, let image = NSImage(contentsOf: item.currentURL) {
             pasteboard.writeObjects([image])
@@ -1477,9 +1477,7 @@ final class AppState {
         let items = history.filter { !$0.isVideo && paths.contains($0.currentURL.standardizedFileURL.path) }
         guard !items.isEmpty else { return }
         shelf.show()
-        for item in items.prefix(10) {
-            redactPrivate(item)
-        }
+        redactPrivate(items)
     }
 
     /// Pin to the top or unpin. Pinned screenshots are never pushed out by new ones.
@@ -1496,31 +1494,58 @@ final class AppState {
 
     /// "Hide Private Info": blurs card numbers, phones, emails, amounts and tokens.
     /// These are regular edits: the original is backed up and everything can be adjusted in the editor.
-    func redactPrivate(_ item: HistoryItem) {
-        guard !item.isVideo, !item.failed else { return }
-        let current = history.first { $0.id == item.id } ?? item
-        let id = current.id
-        let url = current.currentURL
-        shelf.showToast(Phrase("Ищу личное на скрине…", "Looking for private info…"), symbol: "eye.slash")
+    func redactPrivate(_ item: HistoryItem) { redactPrivate([item]) }
+
+    /// One after another: full-size pictures take a lot of memory. A failure doesn't stop the rest.
+    func redactPrivate(_ items: [HistoryItem]) {
+        let items = items.filter { !$0.isVideo && !$0.failed }
+        guard !items.isEmpty else { return }
+        let count = Phrase.screenshots(items.count)
+        shelf.showToast(
+            items.count == 1 ? Phrase("Ищу личное на скрине…", "Looking for private info…")
+                : Phrase("Ищу личное: \(count.ru)…", "Looking for private info in \(count.en)…"),
+            symbol: "eye.slash"
+        )
         Task {
-            let outcome = await Task.detached(priority: .userInitiated) { () -> Int? in
-                try? Redactor.apply(itemID: id, url: url)
-            }.value
-            guard let count = outcome else {
-                shelf.showToast(Phrase("Не получилось — скрин не изменён", "Something went wrong — screenshot unchanged"), symbol: "exclamationmark.triangle")
-                return
+            var hidden: [HistoryItem] = [], places = 0, failed = 0
+            for item in items {
+                // It may have been renamed while the others were processed.
+                let current = history.first { $0.id == item.id } ?? item
+                let id = current.id, url = current.currentURL
+                let outcome = await Task.detached(priority: .userInitiated) { () -> Int? in
+                    try? await Redactor.apply(itemID: id, url: url)
+                }.value
+                guard let outcome else { failed += 1; continue }
+                guard outcome > 0 else { continue }
+                await refreshThumbnail(current)
+                hidden.append(current)
+                places += outcome
             }
-            guard count > 0 else {
-                shelf.showToast(Phrase("Личного не нашёл — скрин не изменён", "No private info found — screenshot unchanged"), symbol: "checkmark.shield")
-                return
-            }
-            await refreshThumbnail(current)
-            copy(current)
+            showRedacted(hidden, places: places, failed: failed, of: items.count)
+        }
+    }
+
+    private func showRedacted(_ hidden: [HistoryItem], places: Int, failed: Int, of total: Int) {
+        if total == 1, let item = hidden.first {
+            copy(item)
             shelf.showToast(
-                Phrase("Скрыто: \(count) · скрин в буфере", "\(count) hidden · screenshot copied"),
+                Phrase("Скрыто: \(places) · скрин в буфере", "\(places) hidden · screenshot copied"),
                 symbol: "eye.slash",
                 actionTitle: Phrase("Поправить", "Adjust")
-            ) { AppState.shared.openEditor(current) }
+            ) { AppState.shared.openEditor(item) }
+        } else if total == 1, failed > 0 {
+            shelf.showToast(Phrase("Не получилось — скрин не изменён", "Something went wrong — screenshot unchanged"), symbol: "exclamationmark.triangle")
+        } else if hidden.isEmpty, failed == 0 {
+            shelf.showToast(total == 1 ? Phrase("Личного не нашёл — скрин не изменён", "No private info found — screenshot unchanged")
+                : Phrase("Личного не нашёл — скрины не изменены", "No private info found — screenshots unchanged"), symbol: "checkmark.shield")
+        } else {
+            let done = hidden.isEmpty ? Phrase("Ничего не скрыто.", "Nothing was hidden.")
+                : Phrase("Скрыто на скринах: \(hidden.count), они в буфере.", "Hidden in \(Phrase.screenshots(hidden.count).en), copied.")
+            copyFiles(hidden)
+            shelf.showToast(
+                failed == 0 ? done : Phrase("\(done.ru) Не получилось: \(failed)", "\(done.en) Failed: \(failed)"),
+                symbol: failed == 0 ? "eye.slash" : "exclamationmark.triangle"
+            )
         }
     }
 
@@ -1555,7 +1580,7 @@ final class AppState {
         alert.addButton(withTitle: tr("Скопировать", "Copy"))
         alert.addButton(withTitle: tr("Закрыть", "Close"))
         if alert.runModal() == .alertFirstButtonReturn {
-            let pasteboard = NSPasteboard.general
+            let pasteboard = AppProfile.pasteboard
             pasteboard.clearContents()
             pasteboard.setString(result.text, forType: .string)
             shelf.showToast(Phrase("Перевод скопирован", "Translation copied"), symbol: "doc.on.clipboard")
@@ -1610,7 +1635,7 @@ final class AppState {
                 shelf.showToast(Phrase("Текста на скрине не нашлось", "No text found in this screenshot"), symbol: "exclamationmark.circle")
                 return
             }
-            let pasteboard = NSPasteboard.general
+            let pasteboard = AppProfile.pasteboard
             pasteboard.clearContents()
             pasteboard.setString(text, forType: .string)
             let words = Phrase.count(text.split(whereSeparator: { $0.isWhitespace }).count,
@@ -1655,7 +1680,7 @@ final class AppState {
         case .alertFirstButtonReturn:
             NSWorkspace.shared.open(firstLink)
         case .alertSecondButtonReturn:
-            let pasteboard = NSPasteboard.general
+            let pasteboard = AppProfile.pasteboard
             pasteboard.clearContents()
             pasteboard.setString(links.map(\.absoluteString).joined(separator: "\n"), forType: .string)
             shelf.showToast(Phrase("Скопировано", "Copied"), symbol: "doc.on.clipboard")
@@ -1995,7 +2020,7 @@ final class AppState {
                 return
             }
             shelf.selection = []
-            let pasteboard = NSPasteboard.general
+            let pasteboard = AppProfile.pasteboard
             pasteboard.clearContents()
             pasteboard.writeObjects([url as NSURL])
             shelf.showToast(Phrase("PDF готов и скопирован: \(url.lastPathComponent)", "PDF copied: \(url.lastPathComponent)"),

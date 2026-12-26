@@ -244,10 +244,12 @@ final class EditorModel {
         let input = Unchecked(value: base)
         let size = pixelSize
         Task {
-            let rects = await Task.detached(priority: .userInitiated) {
-                Redactor.sensitiveRects(in: input.value, pixelSize: size)
-            }.value
+            let result = try? await Redactor.sensitiveRects(in: input.value, pixelSize: size)
             findingPrivate = false
+            guard let rects = result else {
+                errorText = Phrase("Не получилось прочитать скрин — ничего не скрыто", "Couldn’t read the screenshot — nothing was hidden")
+                return
+            }
             let existing: [CGRect] = annotations.compactMap { annotation in
                 if case let .blur(rect, _, _) = annotation.shape { return rect.standardized }
                 return nil

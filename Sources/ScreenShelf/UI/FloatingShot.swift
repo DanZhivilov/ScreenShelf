@@ -214,8 +214,8 @@ final class FloatingShotView: NSImageView {
 
     @objc private func copyImage() {
         guard let image else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.writeObjects([image])
+        AppProfile.pasteboard.clearContents()
+        AppProfile.pasteboard.writeObjects([image])
     }
 
     @objc private func revealFile() {
@@ -253,8 +253,8 @@ final class FloatingShotView: NSImageView {
             Int((color.greenComponent * 255).rounded()),
             Int((color.blueComponent * 255).rounded())
         )
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(hex, forType: .string)
+        AppProfile.pasteboard.clearContents()
+        AppProfile.pasteboard.setString(hex, forType: .string)
         AppState.shared.shelf.showToast(Phrase("Цвет \(hex) скопирован", "Color \(hex) copied"), symbol: "eyedropper")
     }
 

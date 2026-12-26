@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 /// Who is running: the installed app, a test build or unit tests.
 /// Only the installed app may use the user's history and change macOS settings.
@@ -9,6 +9,17 @@ enum AppProfile {
     /// The folder of a test build, from its Info.plist. See Support/test-build.sh.
     static let testFolder: URL? = isReal ? nil : (Bundle.main.object(forInfoDictionaryKey: "ScreenShelfTestFolder") as? String)
         .map { URL(fileURLWithPath: $0, isDirectory: true) }
+
+    /// Unit tests don't show the shelf and leave the clipboard of the person who runs them alone.
+    static let hasInterface = isReal || testFolder != nil
+    /// A test build may have a clipboard of its own too: ScreenShelfTestPasteboard in its Info.plist.
+    static let pasteboard: NSPasteboard = {
+        if isReal { return .general }
+        if let name = Bundle.main.object(forInfoDictionaryKey: "ScreenShelfTestPasteboard") as? String {
+            return NSPasteboard(name: .init(name))
+        }
+        return hasInterface ? .general : NSPasteboard(name: .init("ScreenShelfTests"))
+    }()
 
     /// A test build names copies here. The user's screenshots stay as they are.
     static let testScreenshots = testFolder?.appendingPathComponent("Screenshots", isDirectory: true)

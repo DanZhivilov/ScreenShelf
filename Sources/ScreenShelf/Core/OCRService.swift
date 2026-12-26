@@ -3,19 +3,6 @@ import CoreText
 import Foundation
 import Vision
 
-private final class ResumeOnce: @unchecked Sendable {
-    private let lock = NSLock()
-    private var done = false
-
-    func callAsFunction(_ body: () -> Void) {
-        lock.lock()
-        defer { lock.unlock() }
-        guard !done else { return }
-        done = true
-        body()
-    }
-}
-
 enum OCRService {
     /// macOS prepares the recognition model once for every new build of the app, which takes up to
     /// half a minute. Done right after an install or update, so the first screenshot doesn't wait.
@@ -24,11 +11,11 @@ enum OCRService {
         let build = "\(info?["CFBundleVersion"] ?? "") \(info?["ScreenShelfBuilt"] ?? "")"
         let key = "recognitionReadyBuild"
         guard UserDefaults.standard.string(forKey: key) != build else { return }
-        DispatchQueue.global(qos: .userInitiated).async {
+        Task.detached(priority: .userInitiated) {
             // The model loads only when there is something to read, so a blank image isn't enough.
-            guard let image = sampleImage() else { return }
+            guard let image = sampleImage().map(Unchecked.init) else { return }
             let started = Date()
-            let lines = perform(on: image)
+            let lines = (try? await RecognitionQueue.shared.run(timeout: 120) { perform(on: image.value) }) ?? []
             DebugLog.write("ocr warm-up: \(String(format: "%.1f", Date().timeIntervalSince(started)))s, lines: \(lines.count)")
             if !lines.isEmpty { UserDefaults.standard.set(build, forKey: key) }
         }
@@ -67,23 +54,19 @@ enum OCRService {
 
     /// nil means it took too long.
     private static func recognize(_ image: CGImage, anyLanguage: Bool, timeout: TimeInterval) async -> [OCRLine]? {
-        await withCheckedContinuation { continuation in
-            let once = ResumeOnce()
+        let input = Unchecked(value: image)
+        do {
             // .utility stays economical, while .background can stall for a minute on a busy Mac.
-            DispatchQueue.global(qos: .utility).async {
+            return try await RecognitionQueue.shared.run(timeout: timeout, qos: .utility) {
                 let started = Date()
-                // Temporary recognition objects are released right after the screenshot.
-                let lines = autoreleasepool { perform(on: image, anyLanguage: anyLanguage) }
+                let lines = perform(on: input.value, anyLanguage: anyLanguage)
                 DebugLog.write("ocr took \(String(format: "%.1f", Date().timeIntervalSince(started)))s, any language: \(anyLanguage)")
-                once { continuation.resume(returning: lines) }
+                return lines
             }
-            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeout) {
-                once {
-                    Log.ocr.warning("OCR timeout")
-                    DebugLog.write("ocr timeout, any language: \(anyLanguage)")
-                    continuation.resume(returning: nil)
-                }
-            }
+        } catch {
+            Log.ocr.warning("OCR timeout")
+            DebugLog.write("ocr timeout, any language: \(anyLanguage)")
+            return nil
         }
     }
 
@@ -124,43 +107,42 @@ extension OCRService {
             return ScreenText(text: "", links: [])
         }
         let input = Unchecked(value: image)
-        return await Task.detached(priority: .userInitiated) { () -> ScreenText in
-            autoreleasepool { () -> ScreenText in
-                let textRequest = VNRecognizeTextRequest()
-                RecognitionLanguages.configure(textRequest)
-                textRequest.usesLanguageCorrection = true
-                let barcodeRequest = VNDetectBarcodesRequest()
-                let handler = VNImageRequestHandler(cgImage: input.value, options: [:])
-                do {
-                    try handler.perform([textRequest, barcodeRequest])
-                } catch {
-                    Log.ocr.error("Extract failed: \(error.localizedDescription, privacy: .public)")
-                    return ScreenText(text: "", links: [])
-                }
-                let lines = (textRequest.results ?? []).compactMap { $0.topCandidates(1).first?.string }
-                let text = lines.joined(separator: "\n")
-
-                var links: [URL] = []
-                func add(_ url: URL?) {
-                    guard let url, let scheme = url.scheme?.lowercased(),
-                          scheme == "http" || scheme == "https",
-                          !links.contains(url) else { return }
-                    links.append(url)
-                }
-                // QR codes first: that is surely the link someone wanted to show.
-                for barcode in barcodeRequest.results ?? [] {
-                    if let payload = barcode.payloadStringValue {
-                        add(URL(string: payload.trimmingCharacters(in: .whitespacesAndNewlines)))
-                    }
-                }
-                if let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) {
-                    let range = NSRange(text.startIndex..., in: text)
-                    for match in detector.matches(in: text, options: [], range: range) {
-                        add(match.url)
-                    }
-                }
-                return ScreenText(text: text, links: links)
+        let result = try? await RecognitionQueue.shared.run(timeout: 60) { () -> ScreenText in
+            let textRequest = VNRecognizeTextRequest()
+            RecognitionLanguages.configure(textRequest)
+            textRequest.usesLanguageCorrection = true
+            let barcodeRequest = VNDetectBarcodesRequest()
+            let handler = VNImageRequestHandler(cgImage: input.value, options: [:])
+            do {
+                try handler.perform([textRequest, barcodeRequest])
+            } catch {
+                Log.ocr.error("Extract failed: \(error.localizedDescription, privacy: .public)")
+                return ScreenText(text: "", links: [])
             }
-        }.value
+            let lines = (textRequest.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+            let text = lines.joined(separator: "\n")
+
+            var links: [URL] = []
+            func add(_ url: URL?) {
+                guard let url, let scheme = url.scheme?.lowercased(),
+                      scheme == "http" || scheme == "https",
+                      !links.contains(url) else { return }
+                links.append(url)
+            }
+            // QR codes first: that is surely the link someone wanted to show.
+            for barcode in barcodeRequest.results ?? [] {
+                if let payload = barcode.payloadStringValue {
+                    add(URL(string: payload.trimmingCharacters(in: .whitespacesAndNewlines)))
+                }
+            }
+            if let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) {
+                let range = NSRange(text.startIndex..., in: text)
+                for match in detector.matches(in: text, options: [], range: range) {
+                    add(match.url)
+                }
+            }
+            return ScreenText(text: text, links: links)
+        }
+        return result ?? ScreenText(text: "", links: [])
     }
 }
