@@ -24,8 +24,27 @@ struct Feedback: Equatable, Sendable {
     }
 
     static let telegram = "DanZhivilov"
-    /// Long enough for a detailed report, short enough for a link.
-    static let maxLength = 1500
+    /// The text travels inside a link. t.me and the GitHub sign-in page lose it if the link has more than
+    /// about 4,000 characters, so this keeps the longest one near 3,200.
+    static let maxLength = 500
+    /// A Cyrillic letter takes this much of a link, and a Latin one less.
+    private static let linkCharactersPerLetter = 6
+
+    /// Characters as the user counts them. Emoji and hieroglyphs take more room in a link, so they count as more.
+    static func length(of text: String) -> Int {
+        max(text.count, (encoded(text).utf8.count + linkCharactersPerLetter - 1) / linkCharactersPerLetter)
+    }
+
+    /// The beginning of the text that fits.
+    static func fitting(_ text: String) -> String {
+        guard length(of: text) > maxLength else { return text }
+        var fits = 0, tooLong = min(text.count, maxLength) + 1
+        while tooLong - fits > 1 {
+            let middle = (fits + tooLong) / 2
+            if length(of: String(text.prefix(middle))) <= maxLength { fits = middle } else { tooLong = middle }
+        }
+        return String(text.prefix(fits))
+    }
 
     var kind: Kind
     var text: String
@@ -67,11 +86,12 @@ struct Feedback: Equatable, Sendable {
     }
 
     /// Encodes everything except letters and digits: "+", "&" and "#" would break the text otherwise.
-    private static func url(_ base: String, _ fields: [(String, String)]) -> URL? {
+    private static func encoded(_ text: String) -> String {
         let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
-        let query = fields.compactMap { name, value in
-            value.addingPercentEncoding(withAllowedCharacters: allowed).map { "\(name)=\($0)" }
-        }
-        return URL(string: base + "?" + query.joined(separator: "&"))
+        return text.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
+    }
+
+    private static func url(_ base: String, _ fields: [(String, String)]) -> URL? {
+        URL(string: base + "?" + fields.map { "\($0)=\(encoded($1))" }.joined(separator: "&"))
     }
 }

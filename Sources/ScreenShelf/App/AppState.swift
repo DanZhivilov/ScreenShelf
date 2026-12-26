@@ -1856,7 +1856,8 @@ final class AppState {
     var feedbackKind = Feedback.Kind.idea
     var feedbackText = "" {
         didSet {
-            if feedbackText.count > Feedback.maxLength { feedbackText = String(feedbackText.prefix(Feedback.maxLength)) }
+            let fitting = Feedback.fitting(feedbackText)
+            if fitting != feedbackText { feedbackText = fitting }
         }
     }
     var feedbackError: Phrase?

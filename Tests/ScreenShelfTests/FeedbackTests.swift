@@ -30,10 +30,39 @@ import Testing
         #expect(!feedback(.idea, "Dark icon").isEmpty)
     }
 
-    @Test func longTextStillMakesALink() {
-        let item = feedback(.problem, String(repeating: "ж", count: Feedback.maxLength))
-        #expect(item.telegramAppURL(in: .russian) != nil)
-        #expect(item.gitHubURL != nil)
+    /// Measured in December 2026: t.me answers with an error somewhere above 4,000 characters in a link,
+    /// and GitHub loses the text while signing in above 4,000. English takes 1 to 3 of them for a letter, Russian 6.
+    @MainActor
+    @Test(arguments: ["a", "ж", "é", "漢", "🙂", "👨‍👩‍👧‍👦", "\n", "я не вижу скрин, "])
+    func longestTextStillOpens(piece: String) throws {
+        let state = AppState.shared
+        defer { state.feedbackText = "" }
+        state.feedbackText = String(repeating: piece, count: 3000)
+        let text = state.feedbackText
+        #expect(text.count > 30)
+        #expect(Feedback.length(of: text) <= Feedback.maxLength)
+        // Text of spaces only is trimmed, so put a letter at the end.
+        for kind in Feedback.Kind.allCases {
+            let item = Feedback(kind: kind, text: "a" + text + "a", appVersion: "2.14.10", system: "macOS 26.10.1")
+            for url in [item.telegramAppURL(in: .russian), item.telegramWebURL(in: .russian), item.gitHubURL] {
+                #expect(try #require(url).absoluteString.count <= 3500)
+            }
+        }
+    }
+
+    @MainActor
+    @Test func counterCountsCharacters() {
+        #expect(Feedback.length(of: "") == 0)
+        #expect(Feedback.length(of: "Не вижу скрин") == 13)
+        #expect(Feedback.length(of: "C++ & C#: 50%\n") == 14)
+        // A text within the limit is not touched.
+        let text = String(repeating: "ж", count: Feedback.maxLength)
+        let state = AppState.shared
+        defer { state.feedbackText = "" }
+        state.feedbackText = text
+        #expect(state.feedbackText == text)
+        state.feedbackText = text + "ж"
+        #expect(state.feedbackText == text)
     }
 
     /// The form fields are filled by id, so the ids must exist in the templates.

@@ -246,6 +246,16 @@ struct SettingsView: View {
                         .multilineTextAlignment(.leading)
                         .lineLimit(7, reservesSpace: true)
                         .padding(.vertical, 4)
+                    HStack {
+                        Spacer()
+                        let length = Feedback.length(of: state.feedbackText)
+                        Text("\(length) / \(Feedback.maxLength)")
+                            .font(.caption)
+                            .monospacedDigit()
+                            .foregroundStyle(length >= Feedback.maxLength ? Color.orange : Color.secondary)
+                            .accessibilityLabel(tr("Символов: \(length) из \(Feedback.maxLength)",
+                                                   "\(length) of \(Feedback.maxLength) characters"))
+                    }
                 } footer: {
                     Text(tr(
                         "Откроется Telegram с готовым текстом, останется нажать «Отправить». К нему добавятся только версии ScreenShelf и macOS.",
