@@ -287,6 +287,8 @@ final class AppState {
     }
 
     func saveBeforeQuit() {
+        // Undo doesn't outlive the app, so the originals of deleted screenshots don't either.
+        checkOriginals(erase: .all)
         store.flush()
     }
 
@@ -311,6 +313,7 @@ final class AppState {
         ShakeDetector.shared.onShake = { AppState.shared.shelf.show() }
         ShakeDetector.shared.setEnabled(shakeToShow && AppProfile.isReal)
         startUpdateChecks()
+        startOriginalChecks()
         observeFolderChanges()
         if UserDefaults.standard.bool(forKey: Self.welcomeKey) || !AppProfile.isReal {
             startWatching()
@@ -1179,6 +1182,13 @@ final class AppState {
         perform(item) { try FileOrganizer.rename(item.currentURL, toBase: item.originalBase) }
     }
 
+    /// Returns the new place. Tests use a folder of their own instead of the real Trash.
+    @ObservationIgnored var moveToTrash: (URL) throws -> URL? = { file in
+        var resulting: NSURL?
+        try FileManager.default.trashItem(at: file, resultingItemURL: &resulting)
+        return resulting as URL?
+    }
+
     func trash(_ item: HistoryItem) { trash([item]) }
 
     /// Moves files to the Trash. One Undo brings all of them back.
@@ -1194,17 +1204,15 @@ final class AppState {
         var removed = Set<UUID>()
         var failed = false
         for item in items {
-            // The file is already gone, just remove the record.
+            // The file is already gone, just remove the record. It may have been moved, so its original stays.
             guard FileManager.default.fileExists(atPath: item.currentURL.path) else {
-                EditBackup.remove(item.id)
                 removed.insert(item.id)
                 continue
             }
             do {
-                var resulting: NSURL?
-                try FileManager.default.trashItem(at: item.currentURL, resultingItemURL: &resulting)
+                let inTrash = try moveToTrash(item.currentURL)
                 removed.insert(item.id)
-                if let resulting { trashed.append((item, resulting as URL)) }
+                if let inTrash { trashed.append((item, inTrash)) }
             } catch {
                 Log.files.error("Trash failed: \(error.localizedDescription, privacy: .public)")
                 failed = true
@@ -1215,8 +1223,9 @@ final class AppState {
         store.save(history)
         shelf.relayoutSoon()
         if !trashed.isEmpty {
-            // Originals of edited screenshots live while Undo is possible, so nothing is lost with it.
-            lastTrashed.forEach { EditBackup.remove($0.item.id) }
+            // Undo is possible only for the last deletion, so the originals of earlier ones are erased now.
+            checkOriginals(erase: .queued)
+            trashed.forEach { EditBackup.remember($0.item.id, at: $0.trashURL, deletedAt: Date()) }
             lastTrashed = trashed
         }
         if failed {
@@ -1228,6 +1237,60 @@ final class AppState {
                 : Phrase("В корзине: \(count.ru)", "Moved to Trash: \(count.en)")
             shelf.showToast(text, symbol: "trash", actionTitle: Phrase("Вернуть", "Undo")) { AppState.shared.undoTrash() }
         }
+    }
+
+    // MARK: Originals of deleted screenshots
+
+    /// Originals whose screenshot can't be found. Settings show how many there are.
+    var lostOriginals: Set<UUID> = []
+    @ObservationIgnored private var originalsScheduler: NSBackgroundActivityScheduler?
+
+    func checkOriginals(erase: EditBackup.Erase = .overdue) {
+        let lost = EditBackup.sweep(history: history, erase: erase)
+        if lost != lostOriginals { lostOriginals = lost }
+    }
+
+    /// Finishes what the last session has left, then looks for deleted screenshots once an hour (no timers).
+    private func startOriginalChecks() {
+        checkOriginals(erase: .queued)
+        let scheduler = NSBackgroundActivityScheduler(identifier: "com.daniil.screenshelf.originals")
+        scheduler.repeats = true
+        scheduler.interval = 60 * 60
+        scheduler.tolerance = 15 * 60
+        scheduler.qualityOfService = .utility
+        scheduler.schedule { completion in
+            Task { @MainActor in
+                AppState.shared.checkOriginals()
+                completion(.finished)
+            }
+        }
+        originalsScheduler = scheduler
+    }
+
+    /// Tests answer instead of the user.
+    @ObservationIgnored lazy var confirmDeleteOriginals: (Int) -> Bool = { [unowned self] in askToDeleteOriginals($0) }
+
+    func deleteLostOriginals() {
+        checkOriginals()
+        let shown = lostOriginals
+        guard !shown.isEmpty, confirmDeleteOriginals(shown.count) else { return }
+        // A drive may have been connected during the question.
+        checkOriginals()
+        lostOriginals.intersection(shown).forEach(EditBackup.remove)
+        checkOriginals()
+    }
+
+    private func askToDeleteOriginals(_ count: Int) -> Bool {
+        NSApp.comeForward()
+        let alert = NSAlert()
+        alert.messageText = tr("Удалить оригиналы без скрина (\(count))?", "Delete originals without a screenshot (\(count))?")
+        alert.informativeText = tr(
+            "Если такой скрин найдётся, снять с него размытие или вернуть его как было до правок уже не получится.",
+            "If you find such a screenshot later, you won’t be able to remove its blur or revert its edits."
+        )
+        alert.addButton(withTitle: tr("Отмена", "Cancel")).keyEquivalent = "\u{1b}"
+        alert.addButton(withTitle: tr("Удалить", "Delete")).hasDestructiveAction = true
+        return alert.runModal() == .alertSecondButtonReturn
     }
 
     // MARK: Archive
@@ -1276,6 +1339,7 @@ final class AppState {
             do {
                 let url = try FileOrganizer.move(item.currentURL, toDir: archiveFolder, base: item.baseName)
                 history[index].currentURL = url
+                EditBackup.remember(item.id, at: url)
                 moved += 1
             } catch {
                 Log.files.error("Archive failed: \(error.localizedDescription, privacy: .public)")
@@ -1314,6 +1378,7 @@ final class AppState {
                 restored.currentURL = destination
                 let index = history.firstIndex { $0.date < restored.date } ?? history.count
                 history.insert(restored, at: index)
+                EditBackup.remember(restored.id, at: destination)
             } catch {
                 Log.files.error("Undo trash failed: \(error.localizedDescription, privacy: .public)")
                 failed = true
@@ -1342,7 +1407,9 @@ final class AppState {
         guard !fresh.isEmpty else { return }
         for url in fresh {
             let ext = url.pathExtension.lowercased()
+            // An edited screenshot that has left the history can still be reverted.
             history.insert(HistoryItem(
+                id: EditBackup.owner(of: url, besides: Set(history.map(\.id))) ?? UUID(),
                 originalName: url.lastPathComponent,
                 currentURL: url,
                 category: .other,
@@ -1354,6 +1421,7 @@ final class AppState {
         }
         history = HistoryStore.trimmed(history)
         store.save(history)
+        checkOriginals()
         let files = Phrase.count(fresh.count, ru: ("файл", "файла", "файлов"), en: ("file", "files"))
         shelf.showToast(
             Phrase("На полочке: +\(files.ru)", "Added \(files.en) to the shelf"),
@@ -1598,6 +1666,7 @@ final class AppState {
             let url = try operation()
             if let index = history.firstIndex(where: { $0.id == item.id }) {
                 history[index].currentURL = url
+                EditBackup.remember(item.id, at: url)
                 store.save(history)
             }
         } catch {

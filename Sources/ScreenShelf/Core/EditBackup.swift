@@ -21,7 +21,7 @@ enum EditBackup {
         case changedOutside
     }
 
-    private static var directory: URL {
+    static var directory: URL {
         AppFolder.url.appendingPathComponent("Originals", isDirectory: true)
     }
 
@@ -42,7 +42,7 @@ enum EditBackup {
         directory.appendingPathComponent(id.uuidString + ".sha256")
     }
 
-    private static func fileExists(_ url: URL) -> Bool {
+    static func fileExists(_ url: URL) -> Bool {
         FileManager.default.fileExists(atPath: url.path)
     }
 
@@ -55,9 +55,14 @@ enum EditBackup {
         return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
+    /// Contents of the screenshot after our last save.
+    static func savedFingerprint(_ id: UUID) -> String? {
+        try? String(contentsOf: fingerprintURL(for: id), encoding: .utf8)
+    }
+
     /// The file is exactly what our last save has left.
     private static func isOurs(_ id: UUID, _ file: URL, fingerprint: String) -> Bool {
-        if let saved = try? String(contentsOf: fingerprintURL(for: id), encoding: .utf8) {
+        if let saved = savedFingerprint(id) {
             return saved == fingerprint
         }
         // Edits from 2.14 and earlier have no fingerprint. The edits were saved right after the file,
@@ -115,6 +120,7 @@ enum EditBackup {
             if isFirst { remove(id) }
             throw error
         }
+        remember(id, at: file)
         // If any of this fails, the file no longer matches the record and becomes a base itself.
         guard let data = try? JSONEncoder().encode(document),
               (try? data.write(to: documentURL(for: id), options: .atomic)) != nil else { return }
@@ -158,12 +164,19 @@ enum EditBackup {
             try? FileManager.default.removeItem(at: temp)
             throw error
         }
-        if toBase { removeProject(id) } else { remove(id) }
+        if toBase {
+            removeProject(id)
+            remember(id, at: file)
+        } else {
+            remove(id)
+        }
     }
 
     static func remove(_ id: UUID) {
         removeProject(id)
+        // The place goes last: if the original can't be erased now, the next check tries again.
         try? FileManager.default.removeItem(at: url(for: id))
+        if !exists(id) { try? FileManager.default.removeItem(at: placeURL(for: id)) }
     }
 
     /// Everything except the first original.

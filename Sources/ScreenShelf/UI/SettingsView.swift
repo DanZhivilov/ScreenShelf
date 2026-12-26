@@ -193,6 +193,20 @@ struct SettingsView: View {
                         "Screenshots that aren’t pinned move to the “\(state.archiveFolder.lastPathComponent)” folder. Nothing is deleted."
                     ))
                 }
+
+                if !state.lostOriginals.isEmpty {
+                    Section {
+                        LabeledContent(tr("Оригиналы без скрина: \(state.lostOriginals.count)",
+                                          "Originals without a screenshot: \(state.lostOriginals.count)")) {
+                            Button(tr("Удалить…", "Delete…")) { state.deleteLostOriginals() }
+                        }
+                    } footer: {
+                        Text(tr(
+                            "Скрины до правок и размытия. Сами скрины ScreenShelf не нашёл: их удалили мимо Корзины или перенесли.",
+                            "Screenshots as they were before edits and blur. ScreenShelf can’t find the screenshots themselves: they were moved or deleted without the Trash."
+                        ))
+                    }
+                }
             case .updates:
                 Section {
                     LabeledContent(tr("Версия", "Version"), value: state.currentVersion)
@@ -255,6 +269,7 @@ struct SettingsView: View {
         .scrollDisabled(true)
         .fixedSize(horizontal: false, vertical: true)
         .frame(width: 520)
+        .onAppear { if tab == .folder { state.checkOriginals() } }
     }
 
     private func problemText(_ error: Phrase) -> some View {
