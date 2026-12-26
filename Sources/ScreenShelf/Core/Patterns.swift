@@ -7,8 +7,12 @@ enum Patterns {
         try! NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
     }
 
-    /// Text recognition reads ₸ as the letter T: "5 000 T".
-    static let amount = make(#"(?:\d[\d\s.,]*\s?(?:₸|тг|тенге|\$|€|₽|руб))|(?:[\$€]\s?\d[\d\s.,]*)|(?:\d{1,3}(?:[\s.,]\d{3})+\s?[TТ](?!\w))"#)
+    /// \p{Sc} is any currency sign. Text recognition reads ₸ as the letter T: "5 000 T".
+    /// A number before the sign goes too: in "2 £450" it isn't clear which one is the amount.
+    static let amount = make(#"(?:(?:\d[\d\s.,]*)?\p{Sc}\s?[-−–]?\s?\d[\d\s.,]*)|(?:\d[\d\s.,]*\s?(?:\p{Sc}|тг|тенге|руб))|(?:\d{1,3}(?:[\s.,]\d{3})+\s?[TТ](?!\w))|"# + misreadAmount)
+    /// Text recognition doesn't know ¥, ₹, ₪, ₱, ₦ and ₸, and gives a dot or a letter right before the number.
+    /// Only for numbers written like money: "·12,000" or "D80.50".
+    private static let misreadAmount = #"(?:(?<![\w.,·#])(?-i:[·•#DNPTWТ])(?:\d{1,3}(?:[\s.,]\d{3})+(?:[.,]\d{2})?|\d+[.,]\d{2})(?![\d\w]))"#
     static let secretPrefix = make(#"(?:sk-|ghp_|gho_|github_pat_|xox[abp]-|eyJ)\S*"#)
     static let email = make(#"[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}"#)
     static let url = make(#"(?:https?://|www\.)\S+"#)
