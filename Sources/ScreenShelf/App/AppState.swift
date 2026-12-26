@@ -1924,12 +1924,7 @@ final class AppState {
 
     /// The draft lives here, so it stays when the tab or the window is closed.
     var feedbackKind = Feedback.Kind.idea
-    var feedbackText = "" {
-        didSet {
-            let fitting = Feedback.fitting(feedbackText)
-            if fitting != feedbackText { feedbackText = fitting }
-        }
-    }
+    var feedbackText = ""
     var feedbackError: Phrase?
 
     var feedback: Feedback {
@@ -1948,7 +1943,7 @@ final class AppState {
 
     /// The draft is kept: only the user knows whether it was really sent.
     private func openFeedback(_ url: URL?) {
-        guard !feedback.isEmpty else { return }
+        guard feedback.canSend else { return }
         let opened = url.map { NSWorkspace.shared.open($0) } ?? false
         feedbackError = opened ? nil : Phrase("Не получилось открыть. Напиши в Telegram: @\(Feedback.telegram)",
                                               "Couldn’t open the link. Write to @\(Feedback.telegram) in Telegram.")

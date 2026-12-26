@@ -29,6 +29,14 @@ struct SettingsView: View {
     let tab: SettingsTab
     @Environment(AppState.self) private var state
 
+    /// Undo and Redo change the text in the field, but the field doesn't report it, so the counter would lie.
+    private func readUndoneText(_ change: Notification) {
+        guard let manager = change.object as? UndoManager else { return }
+        for case let editor as NSTextView in NSApplication.shared.windows.compactMap(\.firstResponder) where editor.undoManager === manager {
+            editor.didChangeText()
+        }
+    }
+
     var body: some View {
         @Bindable var state = state
 
@@ -246,15 +254,20 @@ struct SettingsView: View {
                         .multilineTextAlignment(.leading)
                         .lineLimit(7, reservesSpace: true)
                         .padding(.vertical, 4)
+                        .onReceive(NotificationCenter.default.publisher(for: .NSUndoManagerDidUndoChange), perform: readUndoneText)
+                        .onReceive(NotificationCenter.default.publisher(for: .NSUndoManagerDidRedoChange), perform: readUndoneText)
                     HStack {
                         Spacer()
-                        let length = Feedback.length(of: state.feedbackText)
-                        Text("\(length) / \(Feedback.maxLength)")
-                            .font(.caption)
-                            .monospacedDigit()
-                            .foregroundStyle(length >= Feedback.maxLength ? Color.orange : Color.secondary)
-                            .accessibilityLabel(tr("Символов: \(length) из \(Feedback.maxLength)",
-                                                   "\(length) of \(Feedback.maxLength) characters"))
+                        let length = state.feedback.length, excess = state.feedback.excess
+                        Group {
+                            if excess > 0 { Text(tr("Лишних: \(excess)", "Too long by \(excess)")) }
+                            Text(verbatim: "\(length)/\(Feedback.maxLength)")
+                                .accessibilityLabel(tr("Символов: \(length) из \(Feedback.maxLength)",
+                                                       "\(length) of \(Feedback.maxLength) characters"))
+                        }
+                        .font(.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(excess > 0 ? Color.red : Color.secondary)
                     }
                 } footer: {
                     Text(tr(
@@ -270,7 +283,7 @@ struct SettingsView: View {
                         Button(tr("Отправить в Telegram", "Send in Telegram")) { state.sendFeedbackToTelegram() }
                             .buttonStyle(.borderedProminent)
                     }
-                    .disabled(state.feedback.isEmpty)
+                    .disabled(!state.feedback.canSend)
                     if let error = state.feedbackError { problemText(error) }
                 }
             }

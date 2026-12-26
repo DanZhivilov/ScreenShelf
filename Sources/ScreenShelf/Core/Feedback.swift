@@ -35,17 +35,6 @@ struct Feedback: Equatable, Sendable {
         max(text.count, (encoded(text).utf8.count + linkCharactersPerLetter - 1) / linkCharactersPerLetter)
     }
 
-    /// The beginning of the text that fits.
-    static func fitting(_ text: String) -> String {
-        guard length(of: text) > maxLength else { return text }
-        var fits = 0, tooLong = min(text.count, maxLength) + 1
-        while tooLong - fits > 1 {
-            let middle = (fits + tooLong) / 2
-            if length(of: String(text.prefix(middle))) <= maxLength { fits = middle } else { tooLong = middle }
-        }
-        return String(text.prefix(fits))
-    }
-
     var kind: Kind
     var text: String
     var appVersion: String
@@ -60,6 +49,12 @@ struct Feedback: Equatable, Sendable {
     private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var isEmpty: Bool { trimmed.isEmpty }
+
+    /// The counter and the limit use the same number: the whole text as it is in the field.
+    var length: Int { Self.length(of: text) }
+    /// How much to delete. The text is never cut without asking.
+    var excess: Int { max(0, length - Self.maxLength) }
+    var canSend: Bool { !isEmpty && excess == 0 }
 
     /// What the developer gets: the text, then the versions.
     func message(in language: AppLanguage) -> String {
