@@ -61,7 +61,15 @@ if [ "${1:-}" = "--release" ]; then
     fi
     codesign --verify --deep --strict "$APP"
     STAGE="dist/ScreenShelf"
-    rm -rf dist
+    # Earlier builds are kept in dist/old, named by version, build number and time.
+    mkdir -p dist/old
+    for OLD in dist/ScreenShelf.dmg dist/ScreenShelf.zip; do
+        [ -f "$OLD" ] || continue
+        INFO="$(unzip -p dist/ScreenShelf.zip ScreenShelf/ScreenShelf.app/Contents/Info.plist 2>/dev/null || true)"
+        [ -z "$INFO" ] || NAME="$(plutil -extract CFBundleShortVersionString raw - <<<"$INFO")-$(plutil -extract CFBundleVersion raw - <<<"$INFO")"
+        mv -n "$OLD" "dist/old/ScreenShelf-${NAME:-unknown}-$(stat -f %Sm -t %Y%m%d-%H%M%S "$OLD").${OLD##*.}"
+    done
+    rm -rf "$STAGE"
     mkdir -p "$STAGE"
     ditto "$APP" "$STAGE/ScreenShelf.app"
     cp "Support/How to install.txt" "$STAGE/"
