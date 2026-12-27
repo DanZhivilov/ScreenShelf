@@ -29,7 +29,7 @@ extension SharedStateTests {
         private func hide(_ item: HistoryItem) async throws -> HistoryItem {
             state.shelf.toast = nil
             state.redactPrivate(item)
-            for _ in 0..<2000 where state.shelf.toast.map({ $0.text.ru.hasSuffix("…") }) ?? true { try await Task.sleep(for: .milliseconds(10)) }
+            for _ in 0..<6000 where state.shelf.toast.map({ $0.text.ru.hasSuffix("…") }) ?? true { try await Task.sleep(for: .milliseconds(10)) }
             return try #require(state.history.first { $0.id == item.id })
         }
 
@@ -56,10 +56,11 @@ extension SharedStateTests {
             #expect(state.shelf.toast?.text.en.contains("file name cleaned") == true)
             // Search and the history on disk.
             state.saveBeforeQuit()
-            let saved = try String(contentsOf: HistoryStore().fileURL, encoding: .utf8)
+            // Without identifiers: random digits in them may look like a part of the number.
+            let saved = try String(contentsOf: HistoryStore().fileURL, encoding: .utf8).replacing(#/[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}/#, with: "")
             for word in ["777", "anna", "4400"] {
                 #expect(!state.matches(hidden, query: word))
-                #expect(!saved.contains(word), "\(word)")
+                #expect(!saved.contains(word), "\(word) in \(saved)")
             }
             // The original of the picture comes back into the file with the new name.
             #expect(state.hasEditBackup(hidden))

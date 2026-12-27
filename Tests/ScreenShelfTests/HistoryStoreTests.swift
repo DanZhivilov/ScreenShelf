@@ -62,8 +62,97 @@ struct HistoryStoreTests {
         #expect(store.load().isEmpty)
         store.save([item(1)])
         store.flush()
-        let copy = folder.appendingPathComponent("history.damaged.json")
-        #expect(try String(contentsOf: copy, encoding: .utf8) == "[{broken")
+        #expect(try copies(folder) == ["[{broken"])
+    }
+
+    private func copies(_ folder: URL) throws -> [String] {
+        try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.hasPrefix("history.damaged") }.sorted()
+            .map { try String(contentsOf: folder.appendingPathComponent($0), encoding: .utf8) }
+    }
+
+    /// A folder with a saved history whose text is changed.
+    private func damaged(_ items: [HistoryItem], _ change: (String) -> String) throws -> (store: HistoryStore, text: String) {
+        let store = HistoryStore(folder: try temporaryFolder())
+        store.save(items)
+        store.flush()
+        let text = change(try String(contentsOf: store.fileURL, encoding: .utf8))
+        try Data(text.utf8).write(to: store.fileURL)
+        return (HistoryStore(folder: store.fileURL.deletingLastPathComponent()), text)
+    }
+
+    @Test func onlyBadEntriesAreSkipped() throws {
+        var tricky = item(1, pinned: true)
+        tricky.originalName = #"a "{[ \ ]}" б.png"#
+        let (store, text) = try damaged([tricky, item(2), item(3)]) {
+            // A number instead of the name in the second one.
+            $0.replacingOccurrences(of: "\"s2.png\"", with: "2")
+        }
+        let folder = store.fileURL.deletingLastPathComponent()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let loaded = store.load()
+        #expect(loaded.map(\.originalName) == [tricky.originalName, "s3.png"] && loaded.first?.isPinned == true)
+        guard case let .damaged(lost, copy)? = store.problem else { Issue.record("no problem: \(String(describing: store.problem))"); return }
+        #expect(lost == 1)
+        #expect(try String(contentsOf: copy, encoding: .utf8) == text)
+        store.save(loaded)
+        store.flush()
+        #expect(try copies(folder) == [text])
+        let next = HistoryStore(folder: folder)
+        #expect(next.load().count == 2 && next.problem == nil)
+    }
+
+    /// The Mac was switched off while the file was written.
+    @Test func cutFile() throws {
+        let (store, text) = try damaged([item(1), item(2), item(3)]) { String($0.dropLast(40)) }
+        defer { try? FileManager.default.removeItem(at: store.fileURL.deletingLastPathComponent()) }
+        #expect(store.load().map(\.originalName) == ["s1.png", "s2.png"])
+        #expect(try copies(store.fileURL.deletingLastPathComponent()) == [text])
+    }
+
+    /// An earlier copy may be the only one with the lost entries.
+    @Test func everyDamageHasItsOwnCopy() throws {
+        let folder = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        for text in ["[{first", "[{second", "[{second"] {
+            let store = HistoryStore(folder: folder)
+            try Data(text.utf8).write(to: store.fileURL)
+            _ = store.load()
+        }
+        #expect(Set(try copies(folder)) == ["[{first", "[{second"])
+        #expect(try copies(folder).count == 2, "the same damage is copied once")
+    }
+
+    @Test func unreadableFileIsNotReplaced() throws {
+        let folder = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = HistoryStore(folder: folder)
+        store.save([item(1)])
+        store.flush()
+        let before = try Data(contentsOf: store.fileURL)
+        chmod(store.fileURL.path, 0)
+        #expect(store.load().isEmpty && store.problem == .unreadable)
+        store.save([item(2)])
+        store.flush()
+        chmod(store.fileURL.path, 0o644)
+        #expect(try Data(contentsOf: store.fileURL) == before)
+    }
+
+    /// The damaged file can't be copied: it stays, and what could be read is still shown.
+    @Test func noCopyNoOverwrite() throws {
+        let (store, text) = try damaged([item(1), item(2)]) { String($0.dropLast(40)) }
+        let folder = store.fileURL.deletingLastPathComponent()
+        chmod(folder.path, 0o555)
+        defer { chmod(folder.path, 0o755); try? FileManager.default.removeItem(at: folder) }
+        #expect(store.load().count == 1 && store.problem == .unreadable)
+        chmod(folder.path, 0o755)
+        store.save([])
+        store.flush()
+        #expect(try String(contentsOf: store.fileURL, encoding: .utf8) == text)
+    }
+
+    @Test func noFileIsNotAProblem() throws {
+        let store = HistoryStore(folder: try temporaryFolder())
+        #expect(store.load().isEmpty && store.problem == nil)
     }
 
     /// A deleted file leaves the history, an unreachable folder doesn't empty it.

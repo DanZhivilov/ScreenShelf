@@ -252,8 +252,40 @@ final class AppState {
         }
         shelfTransparency = d.object(forKey: Keys.shelfTransparency) as? Double ?? 1
         history = store.load()
+        if case .damaged = store.problem { store.save(history) }
         removeOldSearchText()
         pruneMissing()
+    }
+
+    /// Without this message, missing screenshots would look like a mistake of the user.
+    private func reportHistoryProblem() {
+        guard AppProfile.hasInterface, let problem = store.problem else { return }
+        DispatchQueue.main.async {
+            NSApp.comeForward()
+            let alert = NSAlert()
+            let text = Self.message(about: problem)
+            alert.messageText = text.title.text
+            alert.informativeText = text.details.text
+            alert.addButton(withTitle: "OK")
+            guard case let .damaged(_, copy) = problem else { alert.runModal(); return }
+            alert.addButton(withTitle: tr("Показать копию", "Show Copy"))
+            if alert.runModal() == .alertSecondButtonReturn { NSWorkspace.shared.activateFileViewerSelecting([copy]) }
+        }
+    }
+
+    static func message(about problem: HistoryStore.Problem) -> (title: Phrase, details: Phrase) {
+        switch problem {
+        case let .damaged(lost, _):
+            let entries = Phrase.count(max(1, lost), ru: ("запись", "записи", "записей"), en: ("entry", "entries"))
+            return (Phrase("Часть истории повреждена", "Part of the history is damaged"),
+                    Phrase("Не прочиталось: \(entries.ru). Остальное на месте, сами скрины не тронуты. Копия повреждённого файла сохранена.",
+                           "\(entries.en) couldn’t be read. The rest is here, and the screenshots themselves are fine. A copy of the damaged file is kept."))
+        case .unreadable:
+            let folder = (AppFolder.url.path as NSString).abbreviatingWithTildeInPath
+            return (Phrase("История не открывается", "The history can’t be opened"),
+                    Phrase("ScreenShelf не может прочитать файл истории и не станет его перезаписывать. Пока это так, новые скрины не останутся в истории после перезапуска. Проверь доступ к папке \(folder) и открой ScreenShelf снова.",
+                           "ScreenShelf can’t read its history file and won’t replace it. Until this is fixed, new screenshots won’t stay in the history after a restart. Check access to \(folder) and open ScreenShelf again."))
+        }
     }
 
     static let oldTextKey = "searchTextFollowsEdits"
@@ -334,6 +366,7 @@ final class AppState {
         startUpdateChecks()
         startOriginalChecks()
         observeFolderChanges()
+        reportHistoryProblem()
         if UserDefaults.standard.bool(forKey: Self.welcomeKey) || !AppProfile.isReal {
             startWatching()
         } else {

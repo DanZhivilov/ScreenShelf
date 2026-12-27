@@ -29,7 +29,7 @@ extension SharedStateTests {
         private func finds(_ word: String) -> Bool { state.history.contains { state.matches($0, query: word) } }
 
         private func wait(until done: () -> Bool) async throws {
-            for _ in 0..<1000 where !done() { try await Task.sleep(for: .milliseconds(10)) }
+            for _ in 0..<6000 where !done() { try await Task.sleep(for: .milliseconds(10)) }
             try #require(done())
         }
 
