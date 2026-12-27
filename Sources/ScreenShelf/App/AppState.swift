@@ -1506,6 +1506,7 @@ final class AppState {
 
     /// Finishes what the last session has left, then looks for deleted screenshots once an hour (no timers).
     private func startOriginalChecks() {
+        EditBackup.removeUnfinishedCopies()
         checkOriginals(erase: .queued)
         let scheduler = NSBackgroundActivityScheduler(identifier: "com.daniil.screenshelf.originals")
         scheduler.repeats = true

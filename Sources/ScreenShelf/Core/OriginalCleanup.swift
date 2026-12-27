@@ -43,6 +43,11 @@ extension EditBackup {
         return try? JSONDecoder().decode(Place.self, from: data)
     }
 
+    /// The folder of the screenshot.
+    static func placeFolder(of id: UUID) -> URL? {
+        place(of: id).map { URL(fileURLWithPath: $0.path).deletingLastPathComponent() }
+    }
+
     private static func write(_ place: Place, for id: UUID) {
         try? JSONEncoder().encode(place).write(to: placeURL(for: id), options: .atomic)
     }
@@ -131,7 +136,7 @@ extension EditBackup {
         }
     }
 
-    private static func allIDs() -> Set<UUID> {
+    static func allIDs() -> Set<UUID> {
         Set(((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []).compactMap(UUID.init(uuidString:)))
     }
 

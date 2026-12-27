@@ -134,7 +134,7 @@ enum EditBackup {
 
     /// Never leaves half a copy, even on a full disk.
     private static func copy(_ file: URL, to destination: URL, beforeReplace: () -> Void = {}) throws {
-        let temp = directory.appendingPathComponent(".copy-\(UUID().uuidString)")
+        let temp = directory.appendingPathComponent("\(copyPrefix)\(UUID().uuidString)")
         do {
             try FileManager.default.copyItem(at: file, to: temp)
             beforeReplace()
@@ -159,7 +159,7 @@ enum EditBackup {
         let base = baseURL(for: id)
         let toBase = fileExists(base) && !isChangedOutside(id, file)
         let temp = file.deletingLastPathComponent()
-            .appendingPathComponent(".screenshelf-restore-\(UUID().uuidString)")
+            .appendingPathComponent("\(restorePrefix)\(id.uuidString)-\(UUID().uuidString)")
             .appendingPathExtension(file.pathExtension)
         do {
             try FileManager.default.copyItem(at: toBase ? base : url(for: id), to: temp)
@@ -177,11 +177,30 @@ enum EditBackup {
         }
     }
 
+    /// Nothing of the open picture stays. If something can't be erased, the original still exists,
+    /// so nobody takes it for deleted, and the next check tries again.
     static func remove(_ id: UUID) {
+        if let folder = placeFolder(of: id) { removeFiles(in: folder, prefix: "\(restorePrefix)\(id.uuidString)") }
         removeProject(id)
+        guard !fileExists(baseURL(for: id)) else { return }
         // The place goes last: if the original can't be erased now, the next check tries again.
         try? FileManager.default.removeItem(at: url(for: id))
         if !exists(id) { try? FileManager.default.removeItem(at: placeURL(for: id)) }
+    }
+
+    private static let copyPrefix = ".copy-", restorePrefix = ".screenshelf-restore-"
+
+    /// Temporary copies of originals, left if ScreenShelf or the Mac stopped in the middle of saving or reverting.
+    /// Only at launch: nothing is being copied yet.
+    static func removeUnfinishedCopies() {
+        removeFiles(in: directory, prefix: copyPrefix)
+        for folder in Set(allIDs().compactMap(placeFolder)) { removeFiles(in: folder, prefix: restorePrefix) }
+    }
+
+    private static func removeFiles(in folder: URL, prefix: String) {
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] where name.hasPrefix(prefix) {
+            try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
+        }
     }
 
     /// Everything except the first original.
