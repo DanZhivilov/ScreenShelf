@@ -101,8 +101,7 @@ enum Redactor {
     /// Private data in recognized text.
     static func places(in pieces: [TextPiece]) -> [CGRect] {
         pieces.flatMap { piece in
-            Patterns.sensitive.flatMap { $0.matches(in: piece.text, range: NSRange(piece.text.startIndex..., in: piece.text)) }
-                .compactMap { Range($0.range, in: piece.text).map(piece.place) }
+            Patterns.privateRanges(in: piece.text).map(piece.place)
         } + SplitNumbers.places(in: pieces)
     }
 

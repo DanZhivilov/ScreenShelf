@@ -13,8 +13,8 @@ struct TextPiece {
 /// of digits as a separate piece of text, and a single group doesn't look like anything private.
 enum SplitNumbers {
     // Groups of 4-4-4-4 or, on American Express, 4-6-5.
-    private static let card = regex(#"(?<!\d)(?:\d{4}(?:[\s\-]*\d{4}){3}|3[47]\d{2}[\s\-]*\d{6}[\s\-]*\d{5})(?!\d)"#)
-    private static let phone = regex(#"(?<!\d)(?:\+\d{1,3}(?:[\s\-()]*\d){9,11}|[78][\s\-(]*\d{3}[\s\-)]*\d{3}[\s\-]*\d{2}[\s\-]*\d{2})(?!\d)"#)
+    private static let card = regex(#"(?<!\d)(?:\d{4}(?:[\s\-\u2010-\u2015]*\d{4}){3}|3[47]\d{2}[\s\-\u2010-\u2015]*\d{6}[\s\-\u2010-\u2015]*\d{5})(?!\d)"#)
+    private static let phone = regex(#"(?<!\d)(?:\+\d{1,3}(?:[\s\-\u2010-\u2015()]*\d){9,11}|[78][\s\-\u2010-\u2015(]*\d{3}[\s\-\u2010-\u2015)]*\d{3}[\s\-\u2010-\u2015]*\d{2}[\s\-\u2010-\u2015]*\d{2})(?!\d)"#)
 
     private static func regex(_ pattern: String) -> NSRegularExpression {
         // swiftlint:disable:next force_try
@@ -23,7 +23,7 @@ enum SplitNumbers {
 
     static func places(in pieces: [TextPiece]) -> [CGRect] {
         rows(pieces).flatMap { row in
-            matches(in: row, card) { groups, _ in isCard(groups) } + matches(in: row, phone) { $1.allSatisfy { $0 < 2 } }
+            matches(in: row, card) { groups, _ in !PrivateNumbers.isTable(groups) } + matches(in: row, phone) { $1.allSatisfy { $0 < 2 } }
         }
     }
 
@@ -75,12 +75,5 @@ enum SplitNumbers {
             guard isPrivate(groups, zip(used, used.dropFirst()).map(gap)) else { return nil }
             return places.reduce(places[0]) { $0.union($1) }
         }
-    }
-
-    /// Columns of a table may look like a card too: years or round prices.
-    static func isCard(_ groups: [String]) -> Bool {
-        let numbers = groups.compactMap { Int($0) }
-        let isTable = numbers.allSatisfy { (1900...2099).contains($0) } || numbers.allSatisfy { $0 % 10 == 0 }
-        return !isTable && "234569".contains(groups.first?.first ?? "0")
     }
 }

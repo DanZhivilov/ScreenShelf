@@ -14,24 +14,53 @@ enum Patterns {
     /// Only for numbers written like money: "·12,000" or "D80.50".
     private static let misreadAmount = #"(?:(?<![\w.,·#])(?-i:[·•#DNPTWТ])(?:\d{1,3}(?:[\s.,]\d{3})+(?:[.,]\d{2})?|\d+[.,]\d{2})(?![\d\w]))"#
     static let secretPrefix = make(#"(?:sk-|ghp_|gho_|github_pat_|xox[abp]-|eyJ)\S*"#)
-    static let email = make(#"[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}"#)
+    static let email = make(#"[\p{L}\p{N}._%+\-]+@[\p{L}\p{N}.\-]+\.\p{L}{2,}"#)
     static let url = make(#"(?:https?://|www\.)\S+"#)
     static let domain = make(#"\b[\w\-]+(?:\.[\w\-]+)*\.(?:com|ru|kz|org|net|io|dev|app|me|ai)\b(?:/\S*)?"#)
     static let digitRun = make(#"\+?\d(?:[\s\-()]*\d){4,}"#)
     static let longToken = make(#"[A-Z0-9_\-]{16,}"#)
 
-    /// What "Hide Private Info" covers: tokens, emails, amounts, card and phone numbers.
-    static let sensitive: [NSRegularExpression] = [secretPrefix, email, amount, digitRun, longToken]
+    /// The same without numbers (see PrivateNumbers) and names like ORD-2026-00012345 or figma-2026-12-24-1509.
+    private static let token = make(#"(?<![A-Z0-9_\-])(?![A-Z]{1,12}(?:[_\-]\d{1,12})+(?![A-Z0-9_\-]))(?=[0-9_\-]*[A-Z])[A-Z0-9_\-]{16,}"#)
+    /// Keys with signs that are common in paths too (see isKey).
+    private static let keyWithSigns = make(#"(?<![\w/+.@\-])[A-Z0-9+/_\-]{16,}={0,2}(?![\w/+=]|\.\w)"#)
 
-    private static let privacyOrder: [NSRegularExpression] = [
-        secretPrefix, email, url, domain, amount, digitRun, longToken,
-    ]
+    /// What "Hide Private Info" covers: tokens, emails, amounts, card and phone numbers.
+    static func privateRanges(in text: String) -> [Range<String.Index>] {
+        let whole = NSRange(text.startIndex..., in: text)
+        return [secretPrefix, email, amount, token].flatMap { regex in
+            regex.matches(in: text, range: whole).compactMap { Range($0.range, in: text) }
+        } + keys(in: text) + PrivateNumbers.ranges(in: text)
+    }
+
+    private static func keys(in text: String) -> [Range<String.Index>] {
+        keyWithSigns.matches(in: text, range: NSRange(text.startIndex..., in: text))
+            .compactMap { Range($0.range, in: text) }.filter { isKey(text[$0]) }
+    }
+
+    /// Letters and digits of a key are mixed at random, and a path is made of words: Core/PrivateNumbers2.
+    private static func isKey(_ text: Substring) -> Bool {
+        guard text.contains(where: \.isUppercase), text.contains(where: \.isLowercase), text.contains(where: \.isNumber) else { return false }
+        let words = text.matches(of: #/[A-Z]?[a-z]+|[A-Z]+|[0-9]+/#)
+        return words.reduce(0) { $0 + $1.output.count } < words.count * 7 / 2
+    }
+
+    /// Tokens go before numbers: a number may be a part of a token.
+    private static func scrub(_ text: String, _ first: [NSRegularExpression]) -> String {
+        let withoutTokens = first.reduce(removing(keys(in: text), from: text)) { removing($1, from: $0) }
+        return removing(digitRun, from: removing(PrivateNumbers.ranges(in: withoutTokens), from: withoutTokens))
+    }
+
+    private static func removing(_ ranges: [Range<String.Index>], from text: String) -> String {
+        // From the end, so that the places before stay valid.
+        ranges.sorted { $0.lowerBound > $1.lowerBound }.reduce(into: text) { $0.replaceSubrange($1, with: " ") }
+    }
 
     /// For titles, where long words and file names are normal: a token has digits in it.
     private static let mixedToken = make(#"(?=[A-Z_\-]*\d)[A-Z0-9_\-]{16,}"#)
 
     static func scrubbedTitle(_ text: String) -> String {
-        [secretPrefix, email, url, amount, digitRun, mixedToken].reduce(text) { removing($1, from: $0) }
+        scrub(text, [secretPrefix, email, url, amount, mixedToken])
     }
 
     static func contains(_ regex: NSRegularExpression, in text: String) -> Bool {
@@ -44,6 +73,6 @@ enum Patterns {
 
     /// Removes everything that must not end up in a file name.
     static func scrubbed(_ text: String) -> String {
-        privacyOrder.reduce(text) { removing($1, from: $0) }
+        scrub(text, [secretPrefix, email, url, domain, amount, longToken])
     }
 }

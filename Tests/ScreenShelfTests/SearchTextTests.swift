@@ -34,9 +34,6 @@ struct RedactorTests {
 
     @Test func sensitivePatternsCatchCardAndEmail() {
         let text = "Карта 4400 4301 2345 6789, почта a.b@mail.kz"
-        let hits = Patterns.sensitive.reduce(0) { sum, regex in
-            sum + regex.numberOfMatches(in: text, range: NSRange(text.startIndex..., in: text))
-        }
-        #expect(hits >= 2)
+        #expect(Patterns.privateRanges(in: text).map { String(text[$0]) } == ["a.b@mail.kz", "4400 4301 2345 6789"])
     }
 }
