@@ -17,6 +17,11 @@ final class FloatingShotController {
     /// scroll with the wheel or two fingers, pinch to zoom.
     func show(_ urls: [URL], pickColor: Bool = false) {
         guard let panel = makePanel(urls, pickColor: pickColor) else { return }
+        if urls.count > Self.maxImages {
+            AppState.shared.shelf.showToast(Phrase("Поверх окон: \(Self.maxImages) из \(urls.count), больше не помещается",
+                                                   "On top: \(Self.maxImages) of \(urls.count), that’s the most"),
+                                            symbol: "exclamationmark.circle")
+        }
         panel.alphaValue = 0
         panel.orderFrontRegardless()
         NSAnimationContext.runAnimationGroup { context in
