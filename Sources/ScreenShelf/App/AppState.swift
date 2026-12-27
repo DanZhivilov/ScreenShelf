@@ -252,7 +252,7 @@ final class AppState {
         }
         shelfTransparency = d.object(forKey: Keys.shelfTransparency) as? Double ?? 1
         history = store.load()
-        if case .damaged = store.problem { store.save(history) }
+        if case .damaged = store.problem { saveHistory() }
         removeOldSearchText()
         pruneMissing()
     }
@@ -300,16 +300,69 @@ final class AppState {
         let old = history.indices.filter { history[$0].searchText != nil && EditBackup.exists(history[$0].id) }
         if !old.isEmpty {
             for index in old { history[index].searchText = nil }
-            store.save(history)
+            saveHistory()
             store.flush()
         }
         defaults.set(true, forKey: Self.oldTextKey)
     }
 
+    /// Every way to save the history, so that a new file is remembered at once.
+    private func saveHistory() {
+        updateFiles()
+        store.save(history)
+    }
+
+    /// Files renamed or moved in Finder keep their cards and pins. Runs when the shelf or History opens
+    /// and when macOS tells about a change in the screenshot folder.
+    func followFiles() {
+        if updateFiles().changed { store.save(history) }
+    }
+
+    /// replaced: items without a file whose name belongs to another item now.
+    @discardableResult
+    private func updateFiles() -> (changed: Bool, replaced: Set<UUID>) {
+        var items = history
+        let now = items.map { FileMark($0.currentURL) }
+        var known = Set<FileMark>(), moved: [HistoryItem] = [], replaced = Set<UUID>()
+        for index in items.indices {
+            if items[index].file == nil { items[index].file = now[index] }
+            if let file = items[index].file, file == now[index] { known.insert(file) }
+        }
+        var newFiles: [Int] = []
+        for index in items.indices {
+            guard let file = items[index].file, file != now[index], !Self.isOnDisconnectedDrive(items[index].currentURL) else { continue }
+            switch file.locate(from: items[index].currentURL) {
+            case let .found(url) where known.insert(file).inserted:
+                items[index].currentURL = url
+                moved.append(items[index])
+            case .found, .missing:
+                newFiles.append(index)
+            case .trashed, .unclear:
+                break
+            }
+        }
+        // Another app has saved a new file over the old one.
+        for index in newFiles {
+            guard let file = now[index] else { continue }
+            if known.insert(file).inserted { items[index].file = file } else { replaced.insert(items[index].id) }
+        }
+        let changed = items != history
+        if changed { history = items }
+        for item in moved {
+            EditBackup.remember(item.id, at: item.currentURL)
+            FloatingShotController.shared.refresh(item)
+        }
+        return (changed, replaced)
+    }
+
     /// Removes history items whose files no longer exist on disk.
     func pruneMissing() {
-        let gone = Self.missingItems(in: history)
-        guard !gone.isEmpty else { return }
+        let (changed, replaced) = updateFiles()
+        let gone = Self.missingItems(in: history).union(replaced)
+        guard !gone.isEmpty else {
+            if changed { store.save(history) }
+            return
+        }
         history.removeAll { gone.contains($0.id) }
         store.save(history)
         DebugLog.write("pruned \(gone.count) missing items")
@@ -698,7 +751,8 @@ final class AppState {
                 return self?.history.contains { $0.currentURL.standardizedFileURL.path == path } ?? false
             },
             onNewFiles: { [weak self] urls in self?.enqueue(AppProfile.copiesForTesting(of: urls)) },
-            onMissing: { [weak self] in self?.refreshFolder(force: true) }
+            onMissing: { [weak self] in self?.refreshFolder(force: true) },
+            onChange: { [weak self] in self?.followFiles() }
         )
     }
 
@@ -848,7 +902,7 @@ final class AppState {
         if welcomeStep == .firstShot, !item.failed { welcomeShot = item }
         history.insert(item, at: 0)
         history = HistoryStore.trimmed(history)
-        store.save(history)
+        saveHistory()
         if !item.failed {
             namedCount += 1
         }
@@ -889,6 +943,7 @@ final class AppState {
 
     /// The History window: all screenshots in a grid.
     func showHistory() {
+        followFiles()
         WindowManager.shared.show(
             id: "history",
             title: Phrase("История", "History"),
@@ -985,7 +1040,7 @@ final class AppState {
             )
             history.insert(made, at: 0)
             history = HistoryStore.trimmed(history)
-            store.save(history)
+            saveHistory()
             copy(made)
             shelf.show()
             shelf.relayoutSoon()
@@ -1268,7 +1323,7 @@ final class AppState {
         )
         history.insert(made, at: 0)
         history = HistoryStore.trimmed(history)
-        store.save(history)
+        saveHistory()
         updateSearchText(made)
         return made
     }
@@ -1324,6 +1379,7 @@ final class AppState {
     /// The file has a new picture: edited, hidden or reverted. Everything that shows it is updated.
     func pictureChanged(_ item: HistoryItem) {
         pictureVersions[item.id, default: 0] += 1
+        followFiles()
         FloatingShotController.shared.refresh(item)
         Task { await refreshThumbnail(item) }
         updateSearchText(item)
@@ -1337,7 +1393,7 @@ final class AppState {
         func set(_ text: String?) {
             guard let index = history.firstIndex(where: { $0.id == item.id }), history[index].searchText != text else { return }
             history[index].searchText = text
-            store.save(history)
+            saveHistory()
         }
         set(nil)
         textUpdates[item.id]?.cancel()
@@ -1379,6 +1435,9 @@ final class AppState {
     /// Moves files to the Trash. One Undo brings all of them back.
     func trash(_ items: [HistoryItem]) {
         guard !items.isEmpty else { return }
+        // Under the names they have now.
+        followFiles()
+        let items = items.map { item in history.first { $0.id == item.id } ?? item }
         // The next card slides under the cursor, so show its buttons right away.
         if let hovered = shelf.hoveringID, items.contains(where: { $0.id == hovered }) {
             let visible = visibleShelfItems
@@ -1405,7 +1464,7 @@ final class AppState {
         }
         history.removeAll { removed.contains($0.id) }
         shelf.selection.subtract(removed)
-        store.save(history)
+        saveHistory()
         shelf.relayoutSoon()
         if !trashed.isEmpty {
             // Undo is possible only for the last deletion, so the originals of earlier ones are erased now.
@@ -1533,7 +1592,7 @@ final class AppState {
             }
         }
         guard moved > 0 else { return }
-        store.save(history)
+        saveHistory()
         DebugLog.write("archived \(moved) old screens")
     }
 
@@ -1579,7 +1638,7 @@ final class AppState {
                 failed = true
             }
         }
-        store.save(history)
+        saveHistory()
         shelf.show()
         shelf.relayoutSoon()
         if failed {
@@ -1590,6 +1649,7 @@ final class AppState {
     /// Images and videos dropped on the shelf from Finder or another app.
     /// Files are not renamed or moved, the shelf just keeps them at hand.
     func addDropped(_ urls: [URL]) {
+        followFiles()
         let known = Set(history.map { $0.currentURL.standardizedFileURL.path })
         let supported = urls.filter { url in
             url.isFileURL && InboxWatcher.supported.contains(url.pathExtension.lowercased())
@@ -1615,7 +1675,7 @@ final class AppState {
             ), at: 0)
         }
         history = HistoryStore.trimmed(history)
-        store.save(history)
+        saveHistory()
         checkOriginals()
         let files = Phrase.count(fresh.count, ru: ("файл", "файла", "файлов"), en: ("file", "files"))
         shelf.showToast(
@@ -1644,7 +1704,7 @@ final class AppState {
         for index in history.indices where ids.contains(history[index].id) {
             history[index].pinned = pinned ? true : nil
         }
-        store.save(history)
+        saveHistory()
         shelf.relayoutSoon()
     }
 
@@ -1724,7 +1784,7 @@ final class AppState {
         if let index = history.firstIndex(where: { $0.id == item.id }) {
             history[index].currentURL = item.currentURL
             history[index].originalName = item.originalName
-            store.save(history)
+            saveHistory()
         }
         EditBackup.remember(item.id, at: item.currentURL)
         FloatingShotController.shared.refresh(item)
@@ -1812,7 +1872,7 @@ final class AppState {
             )
             history.insert(gif, at: 0)
             history = HistoryStore.trimmed(history)
-            store.save(history)
+            saveHistory()
             copyFiles([gif])
             shelf.showToast(
                 made.trimmed
@@ -1918,7 +1978,7 @@ final class AppState {
             )
             history.insert(item, at: 0)
             history = HistoryStore.trimmed(history)
-            store.save(history)
+            saveHistory()
             shelf.selection = []
             copy(item)
             shelf.showToast(Phrase("Склеено и скопировано в буфер", "Stitched and copied"), symbol: "checkmark.circle.fill")
@@ -1932,7 +1992,7 @@ final class AppState {
             if let index = history.firstIndex(where: { $0.id == item.id }) {
                 history[index].currentURL = url
                 EditBackup.remember(item.id, at: url)
-                store.save(history)
+                saveHistory()
             }
         } catch {
             Log.files.error("File operation failed: \(error.localizedDescription, privacy: .public)")

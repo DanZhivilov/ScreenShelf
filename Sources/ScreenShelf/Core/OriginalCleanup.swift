@@ -156,7 +156,7 @@ extension EditBackup {
         return isThere && !isTaken(resolved) ? location(resolved) : .missing
     }
 
-    private static func isInTrash(_ file: URL) -> Bool {
+    static func isInTrash(_ file: URL) -> Bool {
         file.pathComponents.contains { $0 == ".Trash" || $0 == ".Trashes" }
     }
 
@@ -166,7 +166,7 @@ extension EditBackup {
     }
 
     /// Where the file with this number is now, on the drive of the given path.
-    private static func path(ofFile number: UInt64, near path: String) -> String? {
+    static func path(ofFile number: UInt64, near path: String) -> String? {
         var folder = stat()
         guard lstat((path as NSString).deletingLastPathComponent, &folder) == 0 else { return nil }
         var request = attrlist()

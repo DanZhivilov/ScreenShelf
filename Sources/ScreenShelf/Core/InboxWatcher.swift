@@ -45,6 +45,7 @@ final class InboxWatcher {
     private let isKnown: (URL) -> Bool
     private let onNewFiles: ([URL]) -> Void
     private let onMissing: () -> Void
+    private let onChange: () -> Void
     private var source: DispatchSourceFileSystemObject?
     /// Files already handled, by file number: it stays the same when a file is renamed,
     /// so we never take our own renamed screenshot for a new one.
@@ -54,11 +55,12 @@ final class InboxWatcher {
 
     /// isKnown: the file is already in the history (editing replaces the file, so its number changes).
     init(url: URL, isKnown: @escaping (URL) -> Bool,
-         onNewFiles: @escaping ([URL]) -> Void, onMissing: @escaping () -> Void) {
+         onNewFiles: @escaping ([URL]) -> Void, onMissing: @escaping () -> Void, onChange: @escaping () -> Void = {}) {
         self.url = url
         self.isKnown = isKnown
         self.onNewFiles = onNewFiles
         self.onMissing = onMissing
+        self.onChange = onChange
     }
 
     @discardableResult
@@ -85,6 +87,8 @@ final class InboxWatcher {
                     self.onMissing()
                     return
                 }
+                // Before the search for new files: a renamed one is known by its new name then.
+                self.onChange()
                 self.scan()
             }
         }

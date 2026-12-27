@@ -57,6 +57,8 @@ struct HistoryItem: Codable, Identifiable, Equatable, Sendable {
     var pinned: Bool?
     /// Recognized text for search, without card numbers, phones, emails and tokens.
     var searchText: String?
+    /// Finds the file after it was renamed in Finder (nil in old records).
+    var file: FileMark?
 
     /// The file never finished saving. History stores the Russian text, which identifies the error for display.
     static let unfinished = Phrase("Файл не дописался", "The file didn’t finish saving")
