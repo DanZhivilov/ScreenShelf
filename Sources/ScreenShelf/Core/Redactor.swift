@@ -24,9 +24,7 @@ enum Redactor {
         guard let source = EditBackup.source(itemID, url) else { throw Failure.read }
         var document = source.document ?? EditDocument()
 
-        guard let loaded = EditorRenderer.load(source.url),
-              let forOCR = Thumbnailer.cgImage(url: source.url, maxPixelSize: 3000)
-        else { throw Failure.read }
+        guard let loaded = EditorRenderer.load(source.url) else { throw Failure.read }
         let base = loaded.image
         let size = CGSize(width: base.width, height: base.height)
 
@@ -35,7 +33,7 @@ enum Redactor {
         let density = max(1, CGFloat(dpi) / 72)
         let unit = max(density, min(size.width, size.height) / 900)
 
-        let found = try await sensitiveRects(in: forOCR, pixelSize: size)
+        let found = try await sensitiveRects(in: base, pixelSize: size)
         let fresh = visible(found, under: document.annotations, unit: unit)
         guard !fresh.isEmpty else { return found.isEmpty ? .nothingPrivate : .alreadyHidden }
 
@@ -55,16 +53,53 @@ enum Redactor {
         areas.filter { area in !annotations.contains { EditorRenderer.hides(area, under: $0, unit: unit) } }
     }
 
-    /// Areas with private data, in pixels of an image of pixelSize (origin at the top left).
-    /// Throws if the text could not be read: that must not look like "nothing private here".
-    static func sensitiveRects(in image: CGImage, pixelSize: CGSize) async throws -> [CGRect] {
-        let input = Unchecked(value: image)
-        return try await RecognitionQueue.shared.run(timeout: 60) {
-            try findRects(in: input.value, pixelSize: pixelSize)
+    /// Recognition loses small text on a picture larger than this.
+    private static let partSize: CGFloat = 2400
+    /// Parts overlap by a long number and by a line, so what is cut by the edge of one is whole in another.
+    private static let overlap = CGSize(width: 800, height: 400)
+
+    /// The parts that a large picture is read in. An ordinary one is a single part.
+    static func parts(of size: CGSize) -> [CGRect] {
+        func starts(_ length: CGFloat, _ overlap: CGFloat) -> [CGFloat] {
+            guard length > partSize * 1.25 else { return [0] }
+            let last = length - partSize
+            return Array(stride(from: 0, to: last, by: partSize - overlap)) + [last]
+        }
+        return starts(size.height, overlap.height).flatMap { y in
+            starts(size.width, overlap.width).map { x in
+                CGRect(x: x, y: y, width: partSize * 1.25 < size.width ? partSize : size.width,
+                       height: partSize * 1.25 < size.height ? partSize : size.height)
+            }
         }
     }
 
-    private static func findRects(in image: CGImage, pixelSize: CGSize) throws -> [CGRect] {
+    /// Areas with private data, in pixels of an image of pixelSize (origin at the top left).
+    /// Throws if any part of the picture could not be read: that must not look like "nothing private here".
+    static func sensitiveRects(in image: CGImage, pixelSize: CGSize,
+                               read: (CGImage) async throws -> [CGRect] = read) async throws -> [CGRect] {
+        let parts = parts(of: pixelSize)
+        // Only on the whole picture: text so large that the edges cut it in every part. Small text is misread there.
+        var rects = parts.count < 2 ? [] : try await read(image).filter {
+            $0.width > overlap.width * 0.8 || $0.height > overlap.height * 0.8
+        }
+        for part in parts {
+            try Task.checkCancellation()
+            // A part uses the pixels of the whole picture and doesn't copy them.
+            guard let piece = parts.count > 1 ? image.cropping(to: part) : image else { throw Failure.read }
+            rects += try await read(piece).map { $0.offsetBy(dx: part.minX, dy: part.minY) }
+        }
+        // Nothing can be hidden outside of the picture.
+        return merged(rects.map { $0.intersection(CGRect(origin: .zero, size: pixelSize)) }.filter { !$0.isEmpty })
+    }
+
+    /// Reads one picture or part. The time limit is for each of them.
+    static func read(_ image: CGImage) async throws -> [CGRect] {
+        let input = Unchecked(value: image)
+        return try await RecognitionQueue.shared.run(timeout: 60) { try findRects(in: input.value) }
+    }
+
+    private static func findRects(in image: CGImage) throws -> [CGRect] {
+        let pixelSize = CGSize(width: image.width, height: image.height)
         let request = VNRecognizeTextRequest()
         RecognitionLanguages.configure(request)
         // Digits matter more than words: autocorrection could "fix" a number.
@@ -85,12 +120,10 @@ enum Redactor {
                 (try? candidate.boundingBox(for: range)?.boundingBox).map { pixels($0, of: pixelSize) } ?? line
             }
         }
-        let rects = places(in: pieces).map { rect in
+        return places(in: pieces).map { rect in
             let pad = max(2, rect.height * 0.25)
             return rect.insetBy(dx: -pad, dy: -pad)
         }
-        // Nothing can be hidden outside of the picture.
-        return merged(rects.map { $0.intersection(CGRect(origin: .zero, size: pixelSize)) }.filter { !$0.isEmpty })
     }
 
     /// Vision: frame fractions, Y axis up → pixels, Y axis down.

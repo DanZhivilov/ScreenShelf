@@ -253,7 +253,7 @@ final class EditorModel {
             guard !Task.isCancelled else { return false }
             privateSearch = nil
             guard let rects = result else {
-                errorText = Phrase("Не получилось прочитать скрин — ничего не скрыто", "Couldn’t read the screenshot — nothing was hidden")
+                errorText = Phrase("Не получилось прочитать весь скрин — ничего не скрыто", "Couldn’t read the whole screenshot — nothing was hidden")
                 return false
             }
             hide(rects)

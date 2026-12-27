@@ -28,7 +28,7 @@ struct RedactResult {
 
     var text: Phrase {
         if total == 1 {
-            if !failed.isEmpty { return Phrase("Не получилось — скрин не изменён", "Something went wrong — screenshot unchanged") }
+            if !failed.isEmpty { return Phrase("Не получилось: личное не скрыто, скрин не изменён", "Something went wrong: nothing was hidden, screenshot unchanged") }
             if !alreadyHidden.isEmpty { return Phrase("Всё личное уже скрыто", "All private info is already hidden") }
             return Phrase("Личного не нашёл — скрин не изменён", "No private info found — screenshot unchanged")
         }
