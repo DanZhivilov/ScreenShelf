@@ -395,6 +395,18 @@ private struct HistoryTile: View {
     }
 }
 
+/// Changes together with the picture in the file, so a preview knows when to load it again.
+struct PictureKey: Equatable {
+    let url: URL
+    let version: Int
+
+    @MainActor
+    init(_ item: HistoryItem) {
+        url = item.currentURL
+        version = AppState.shared.pictureVersions[item.id] ?? 0
+    }
+}
+
 /// The picture in a tile, loaded while the tile is near the visible area.
 private struct TilePreview: View {
     let item: HistoryItem
@@ -416,7 +428,7 @@ private struct TilePreview: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onChange(of: index, initial: true) { _, index in HistoryBrowser.shared.tiles.register(loaded, at: index) }
-        .task(id: loaded.isNear ? item.currentURL : nil) {
+        .task(id: loaded.isNear ? PictureKey(item) : nil) {
             // Only the previews near the visible area stay in memory, however long the history is.
             guard loaded.isNear else { return loaded.image = nil }
             guard let image = await PreviewLoader.lanes[index % PreviewLoader.lanes.count].load(item), !Task.isCancelled else { return }

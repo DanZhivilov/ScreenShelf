@@ -158,9 +158,7 @@ struct ShelfCard: View {
         }
         .contextMenu { menuItems }
         .task(id: item.currentURL) {
-            if let image = await Thumbnailer.thumbnail(for: item) {
-                shelf.thumbnails[item.id] = image
-            }
+            await AppState.shared.refreshThumbnail(item)
         }
         .onChange(of: renaming) { _, isRenaming in
             if isRenaming {

@@ -1127,6 +1127,7 @@ final class AppState {
                                     source: source, properties: properties)
             }.value
             model.dirty = false
+            pictureChanged(current)
             return .saved(current)
         } catch EditBackup.Failure.changedOutside {
             if let new = EditBackup.source(current.id, url), model.adopt(new) {
@@ -1196,7 +1197,7 @@ final class AppState {
         if EditBackup.isChangedOutside(item.id, url), !confirmRevert(item) { return }
         do {
             try EditBackup.restore(item.id, to: url, expecting: fingerprint)
-            Task { await refreshThumbnail(item) }
+            pictureChanged(item)
         } catch {
             Log.files.error("Restore failed: \(error.localizedDescription, privacy: .public)")
             shelf.showToast(Phrase("Не получилось вернуть — скрин не изменён", "Couldn’t revert — screenshot unchanged"),
@@ -1219,10 +1220,23 @@ final class AppState {
         return alert.runModal() == .alertSecondButtonReturn
     }
 
-    private func refreshThumbnail(_ item: HistoryItem) async {
-        if let image = await Thumbnailer.thumbnail(for: item) {
+    func refreshThumbnail(_ item: HistoryItem) async {
+        let key = PictureKey(item)
+        // A picture that has changed meanwhile must not come back.
+        if let image = await Thumbnailer.thumbnail(for: item), key == PictureKey(item) {
             shelf.thumbnails[item.id] = image
         }
+    }
+
+    /// How many times the picture in the file was replaced since launch. The file keeps its name, so previews
+    /// need this to notice (see PictureKey).
+    private(set) var pictureVersions: [UUID: Int] = [:]
+
+    /// The file has a new picture: edited, hidden or reverted. Everything that shows it is updated.
+    func pictureChanged(_ item: HistoryItem) {
+        pictureVersions[item.id, default: 0] += 1
+        FloatingShotController.shared.refresh(item)
+        Task { await refreshThumbnail(item) }
     }
 
     func rename(_ item: HistoryItem, to raw: String) {
@@ -1558,7 +1572,7 @@ final class AppState {
                 let outcome = await Task.detached(priority: .userInitiated) {
                     try? await Redactor.apply(itemID: id, url: url)
                 }.value
-                if case .hidden = outcome { await refreshThumbnail(current) }
+                if case .hidden = outcome { pictureChanged(history.first { $0.id == id } ?? current) }
                 result.add(outcome, for: current)
             }
             redacting = false

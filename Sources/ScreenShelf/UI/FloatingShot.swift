@@ -16,15 +16,41 @@ final class FloatingShotController {
     /// One screenshot gets a window of its size. Several become a cheat sheet, one below another:
     /// scroll with the wheel or two fingers, pinch to zoom.
     func show(_ urls: [URL], pickColor: Bool = false) {
-        // Downscaled copies (up to 2000 px): sharp on screen without wasting memory.
-        let images: [NSImage] = urls.prefix(Self.maxImages).compactMap { url in
-            guard let pointSize = NSImage(contentsOf: url)?.size, pointSize.width > 0, pointSize.height > 0,
-                  let cg = Thumbnailer.cgImage(url: url, maxPixelSize: 2000)
-            else { return nil }
-            return NSImage(cgImage: cg, size: pointSize)
+        guard let panel = makePanel(urls, pickColor: pickColor) else { return }
+        panel.alphaValue = 0
+        panel.orderFrontRegardless()
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.18
+            panel.animator().alphaValue = 1
         }
-        guard !images.isEmpty else { return }
-        let files = Array(urls.prefix(Self.maxImages))
+    }
+
+    /// The picture of this screenshot has changed: its windows show the new one.
+    func refresh(_ item: HistoryItem) {
+        for panel in panels {
+            let changed = panel.shots.filter { $0.itemID == item.id || $0.fileURL == item.currentURL }
+            guard !changed.isEmpty, let image = Self.image(at: item.currentURL) else { continue }
+            for shot in changed {
+                shot.fileURL = item.currentURL
+                shot.show(image)
+            }
+            panel.fitPicture()
+        }
+    }
+
+    /// A downscaled copy (up to 2000 px): sharp on screen without wasting memory.
+    private static func image(at url: URL) -> NSImage? {
+        guard let pointSize = NSImage(contentsOf: url)?.size, pointSize.width > 0, pointSize.height > 0,
+              let cg = Thumbnailer.cgImage(url: url, maxPixelSize: 2000)
+        else { return nil }
+        return NSImage(cgImage: cg, size: pointSize)
+    }
+
+    /// The window, not on the screen yet.
+    func makePanel(_ urls: [URL], pickColor: Bool = false) -> FloatingShotPanel? {
+        let shots = urls.prefix(Self.maxImages).compactMap { url in Self.image(at: url).map { (url: url, image: $0) } }
+        let images = shots.map(\.image)
+        guard !images.isEmpty else { return nil }
 
         let screen = ShelfController.cursorScreen().visibleFrame
         let widest = images.map(\.size.width).max() ?? 400
@@ -61,10 +87,11 @@ final class FloatingShotController {
         if single { panel.contentAspectRatio = size }
 
         let document = SheetDocumentView(frame: NSRect(origin: .zero, size: size))
-        for (image, url) in zip(images, files) {
+        for (url, image) in shots {
             let view = FloatingShotView(frame: .zero)
             view.image = image
             view.fileURL = url
+            view.itemID = AppState.shared.history.first { $0.currentURL == url }?.id
             view.imageScaling = .scaleProportionallyUpOrDown
             view.picking = pickColor
             document.addSubview(view)
@@ -94,12 +121,7 @@ final class FloatingShotController {
             self.panels.removeAll { $0 === panel }
         }
         panels.append(panel)
-        panel.alphaValue = 0
-        panel.orderFrontRegardless()
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.18
-            panel.animator().alphaValue = 1
-        }
+        return panel
     }
 
     static let maxImages = 12
@@ -138,6 +160,27 @@ final class SheetScrollView: NSScrollView {
 final class FloatingShotPanel: NSPanel {
     var onClose: (() -> Void)?
 
+    var shots: [FloatingShotView] {
+        ((contentView as? NSScrollView)?.documentView?.subviews ?? []).compactMap { $0 as? FloatingShotView }
+    }
+
+    /// After the picture was cropped or got a background. One screenshot keeps the width and the top left corner
+    /// of its window, and several move apart inside.
+    func fitPicture() {
+        guard let scroll = contentView as? NSScrollView, let document = scroll.documentView as? SheetDocumentView else { return }
+        if shots.count == 1, let size = shots.first?.image?.size, size.width > 0, size.height > 0 {
+            let screen = (screen ?? NSScreen.main)?.visibleFrame.height ?? 900
+            let ratio = size.width / size.height
+            let height = max(minSize.height, min(frame.width / ratio, screen * 0.75))
+            let fitted = NSSize(width: max(minSize.width, height * ratio).rounded(), height: height.rounded())
+            if abs(fitted.width - frame.width) > 1 || abs(fitted.height - frame.height) > 1 {
+                contentAspectRatio = size
+                setFrame(NSRect(x: frame.minX, y: frame.maxY - fitted.height, width: fitted.width, height: fitted.height), display: true)
+            }
+        }
+        document.relayout(width: scroll.contentSize.width)
+    }
+
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
@@ -156,6 +199,14 @@ final class FloatingShotPanel: NSPanel {
 
 final class FloatingShotView: NSImageView {
     var fileURL: URL?
+    /// The file may be renamed while the window is open.
+    var itemID: UUID?
+
+    func show(_ new: NSImage) {
+        image = new
+        bitmap = nil
+    }
+
     /// Color picker mode: clicking a pixel copies its color (HEX), the window doesn't move.
     var picking = false {
         didSet { window?.invalidateCursorRects(for: self) }
