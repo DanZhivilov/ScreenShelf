@@ -6,6 +6,12 @@ import Testing
 @Suite struct ReadmeTests {
     private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 
+    /// The number of tests changes with almost every commit.
+    @Test func noNumberOfTests() throws {
+        let readme = try String(contentsOf: root.appendingPathComponent("README.md"), encoding: .utf8)
+        #expect(!readme.contains(#/(?i)\d+\+?\s+(?:unit\s+)?tests\b/#))
+    }
+
     @Test func uninstallListsEverythingTheAppKeeps() throws {
         let readme = try String(contentsOf: root.appendingPathComponent("README.md"), encoding: .utf8)
         let start = try #require(readme.range(of: "## Uninstall")).upperBound

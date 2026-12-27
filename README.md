@@ -143,7 +143,7 @@ Found a vulnerability? See [SECURITY.md](SECURITY.md).
 | Translation | Translation, NaturalLanguage |
 | Images, video and PDF | Core Image, Core Graphics, ImageIO, AVFoundation, PDFKit |
 | Update signature check | Security |
-| Tests | Swift Testing, 195 tests |
+| Tests | Swift Testing |
 
 ### Under the hood
 
