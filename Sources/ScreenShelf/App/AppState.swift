@@ -948,6 +948,7 @@ final class AppState {
             shouldClose: { AppState.shared.confirmCloseEditor(model) },
             onKey: { model.handleToolKey($0) },
             onClose: {
+                model.stop()
                 AppState.shared.openEditors[model.item.id] = nil
                 AppState.shared.shelf.release(AppState.shared.editorID(model.item.id))
             }
@@ -957,6 +958,7 @@ final class AppState {
     }
 
     func closeEditor(_ model: EditorModel) {
+        model.stop()
         openEditors[model.item.id] = nil
         WindowManager.shared.close(id: editorID(model.item.id))
     }
@@ -967,9 +969,11 @@ final class AppState {
     }
 
     /// true means the window can close. With unsaved edits, show a question and keep it open for now.
-    private func confirmCloseEditor(_ model: EditorModel) -> Bool {
+    /// A search for private info doesn't hold the window: it stops together with it.
+    func confirmCloseEditor(_ model: EditorModel) -> Bool {
         // While saving, the window stays: it closes by itself, or shows what went wrong.
         guard !model.saving else { return false }
+        model.cancelFinishing()
         guard model.hasUnsavedWork,
               let window = WindowManager.shared.window(id: editorID(model.item.id)) else { return true }
         guard window.attachedSheet == nil else { return false }
@@ -1015,7 +1019,11 @@ final class AppState {
     @ObservationIgnored private var settlingEdits = false
 
     var hasUnsettledEdits: Bool {
-        openEditors.values.contains { $0.saving || $0.hasUnsavedWork }
+        openEditors.values.contains(where: isUnsettled)
+    }
+
+    private func isUnsettled(_ model: EditorModel) -> Bool {
+        model.saving || model.isFinishing || model.findingPrivate || model.hasUnsavedWork
     }
 
     /// Asks about every editor with unsaved edits. false: the app must keep running,
@@ -1024,7 +1032,17 @@ final class AppState {
         guard !settlingEdits else { return false }
         settlingEdits = true
         defer { settlingEdits = false }
-        while let model = openEditors.values.first(where: { $0.saving || $0.hasUnsavedWork }) {
+        while let model = openEditors.values.first(where: isUnsettled) {
+            if let finishing = model.finishing {
+                await finishing.value
+                // The editor is still open: it shows why nothing was saved.
+                if openEditors[model.item.id] === model { return false }
+                continue
+            }
+            if model.findingPrivate {
+                guard await model.finishPrivateSearch() || openEditors[model.item.id] == nil else { return false }
+                continue
+            }
             if model.saving {
                 try? await Task.sleep(for: .milliseconds(50))
                 continue
@@ -1061,8 +1079,7 @@ final class AppState {
     /// Saves what the editor shows over the screenshot (the original goes to a backup),
     /// remembers the edits so they can be changed later, and copies the result to the clipboard.
     func finishEditing(_ model: EditorModel) {
-        guard !model.saving else { return }
-        Task {
+        model.finish { [self] in
             switch await saveEdits(model) {
             case .unchanged:
                 closeEditor(model)
@@ -1088,6 +1105,7 @@ final class AppState {
 
     /// Never writes over a version of the file that the editor has not shown.
     func saveEdits(_ model: EditorModel) async -> EditResult {
+        guard await model.finishPrivateSearch() else { return .failed }
         model.prepareForSave()
         guard model.dirty else { return .unchanged }
         model.saving = true

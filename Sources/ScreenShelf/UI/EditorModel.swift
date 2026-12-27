@@ -66,6 +66,9 @@ final class EditorModel {
     /// Rendered blur patches by edit id.
     var patches: [UUID: BlurPatch] = [:]
     var saving = false
+    /// "Done" was pressed: it waits for the search for private info, then saves.
+    private(set) var finishing: Task<Void, Never>?
+    var isFinishing: Bool { finishing != nil }
     var errorText: Phrase?
     /// Not an error, just an answer: "No private info found".
     var note: Phrase?
@@ -231,46 +234,83 @@ final class EditorModel {
     // MARK: Find private info
 
     /// Searching the screenshot for private info.
-    var findingPrivate = false
+    var findingPrivate: Bool { privateSearch != nil }
+    private var privateSearch: Task<Bool, Never>?
+    /// Tests answer instead of text recognition.
+    @ObservationIgnored var searchForPrivate: @MainActor (CGImage, CGSize) async throws -> [CGRect] = {
+        try await Redactor.sensitiveRects(in: $0, pixelSize: $1)
+    }
 
     /// Adds blurs over card and phone numbers, emails, amounts and tokens.
     /// These are regular edits: move them, delete them or undo with ⌘Z.
     func addPrivateBlurs() {
-        guard !findingPrivate else { return }
+        guard !findingPrivate, !saving else { return }
         if isTyping { commitText() }
-        findingPrivate = true
         errorText = nil
         note = nil
-        let input = Unchecked(value: base)
-        let size = pixelSize
-        Task {
-            let result = try? await Redactor.sensitiveRects(in: input.value, pixelSize: size)
-            findingPrivate = false
+        privateSearch = Task {
+            let result = try? await searchForPrivate(base, pixelSize)
+            guard !Task.isCancelled else { return false }
+            privateSearch = nil
             guard let rects = result else {
                 errorText = Phrase("Не получилось прочитать скрин — ничего не скрыто", "Couldn’t read the screenshot — nothing was hidden")
-                return
+                return false
             }
-            let existing: [CGRect] = annotations.compactMap { annotation in
-                if case let .blur(rect, _, _) = annotation.shape { return rect.standardized }
-                return nil
-            }
-            let fresh = rects.filter { rect in
-                !existing.contains { $0.contains(CGPoint(x: rect.midX, y: rect.midY)) }
-            }
-            guard !fresh.isEmpty else {
-                note = existing.isEmpty
-                    ? Phrase("Личного не нашёл — ничего не скрыто", "No private info found — nothing was hidden")
-                    : Phrase("Всё личное уже скрыто", "All private info is already hidden")
-                return
-            }
-            pushUndo()
-            for rect in fresh {
-                annotations.append(Annotation(shape: .blur(rect, .cover, 1), ink: .black, width: unit * 4))
-            }
-            refreshPatches()
-            let places = Phrase.count(fresh.count, ru: ("место", "места", "мест"), en: ("place", "places"))
-            note = Phrase("Скрыто: \(places.ru). Проверь, всё ли закрыто", "\(places.en) hidden. Check that nothing is left")
+            hide(rects)
+            return true
         }
+    }
+
+    private func hide(_ rects: [CGRect]) {
+        let existing: [CGRect] = annotations.compactMap { annotation in
+            if case let .blur(rect, _, _) = annotation.shape { return rect.standardized }
+            return nil
+        }
+        let fresh = rects.filter { rect in
+            !existing.contains { $0.contains(CGPoint(x: rect.midX, y: rect.midY)) }
+        }
+        guard !fresh.isEmpty else {
+            note = existing.isEmpty
+                ? Phrase("Личного не нашёл — ничего не скрыто", "No private info found — nothing was hidden")
+                : Phrase("Всё личное уже скрыто", "All private info is already hidden")
+            return
+        }
+        pushUndo()
+        for rect in fresh {
+            annotations.append(Annotation(shape: .blur(rect, .cover, 1), ink: .black, width: unit * 4))
+        }
+        refreshPatches()
+        let places = Phrase.count(fresh.count, ru: ("место", "места", "мест"), en: ("place", "places"))
+        note = Phrase("Скрыто: \(places.ru). Проверь, всё ли закрыто", "\(places.en) hidden. Check that nothing is left")
+    }
+
+    /// Waits for the search that is running now. false: it failed, so what it had to hide is still visible.
+    func finishPrivateSearch() async -> Bool {
+        await privateSearch?.value ?? true
+    }
+
+    /// Runs the work of "Done" once, after the search that is running now. If the search fails, nothing is saved.
+    /// It is over when the window is closed or shows what went wrong.
+    func finish(_ work: @escaping @MainActor () async -> Void) {
+        guard !isFinishing, !saving else { return }
+        let search = privateSearch
+        finishing = Task {
+            if await search?.value ?? true, !Task.isCancelled { await work() }
+            if !Task.isCancelled { finishing = nil }
+        }
+    }
+
+    /// "Cancel" while "Done" still waits: nothing is saved until the user decides.
+    func cancelFinishing() {
+        finishing?.cancel()
+        finishing = nil
+    }
+
+    /// The window is closed.
+    func stop() {
+        cancelFinishing()
+        privateSearch?.cancel()
+        privateSearch = nil
     }
 
     // MARK: History

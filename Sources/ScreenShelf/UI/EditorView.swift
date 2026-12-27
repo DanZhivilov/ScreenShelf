@@ -253,6 +253,9 @@ struct EditorView: View {
         model.isTyping ? nil : KeyboardShortcut(KeyEquivalent(key), modifiers: [])
     }
 
+    /// "Done" was pressed and still works. "Cancel" is available meanwhile.
+    private var isSaving: Bool { model.saving || (model.isFinishing && model.tool != .crop) }
+
     private static let barHeight: CGFloat = 48
 
     private var toolbar: some View {
@@ -288,7 +291,7 @@ struct EditorView: View {
                 }
                 .buttonStyle(.glass)
                 .fixedSize()
-                .disabled(model.findingPrivate)
+                .disabled(model.findingPrivate || model.saving)
                 .help(tr("Найти и скрыть карты, телефоны, почты, суммы и токены", "Find and hide cards, phones, emails, amounts and tokens"))
 
                 Spacer(minLength: 0)
@@ -331,8 +334,8 @@ struct EditorView: View {
                     }
                 } label: {
                     ZStack {
-                        Text(model.tool == .crop ? tr("Обрезать", "Crop") : tr("Готово", "Done")).opacity(model.saving ? 0 : 1)
-                        if model.saving {
+                        Text(model.tool == .crop ? tr("Обрезать", "Crop") : tr("Готово", "Done")).opacity(isSaving ? 0 : 1)
+                        if isSaving {
                             ProgressView().controlSize(.small)
                         }
                     }
@@ -340,7 +343,8 @@ struct EditorView: View {
                 .buttonStyle(.glassProminent)
                 .fixedSize()
                 .keyboardShortcut(model.isTyping ? nil : KeyboardShortcut.defaultAction)
-                .disabled(model.saving)
+                .disabled(isSaving)
+                .help(model.isFinishing && model.findingPrivate ? tr("Ищу личное, потом сохраню", "Looking for private info, then saving") : "")
             }
             .buttonBorderShape(.capsule)
             .controlSize(.extraLarge)
