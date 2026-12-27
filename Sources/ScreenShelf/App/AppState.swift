@@ -252,7 +252,26 @@ final class AppState {
         }
         shelfTransparency = d.object(forKey: Keys.shelfTransparency) as? Double ?? 1
         history = store.load()
+        removeOldSearchText()
         pruneMissing()
+    }
+
+    static let oldTextKey = "searchTextFollowsEdits"
+
+    /// Once after the update from 2.14.2 or earlier: search text of edited screenshots was read before the edits,
+    /// so it may have what they hide. Everything else in the history stays.
+    func removeOldSearchText() {
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: Self.oldTextKey) else { return }
+        // The file is there, but nothing came out of it: it could not be read. Try the next time.
+        guard !history.isEmpty || !FileManager.default.fileExists(atPath: store.fileURL.path) else { return }
+        let old = history.indices.filter { history[$0].searchText != nil && EditBackup.exists(history[$0].id) }
+        if !old.isEmpty {
+            for index in old { history[index].searchText = nil }
+            store.save(history)
+            store.flush()
+        }
+        defaults.set(true, forKey: Self.oldTextKey)
     }
 
     /// Removes history items whose files no longer exist on disk.
@@ -1181,6 +1200,7 @@ final class AppState {
         history.insert(made, at: 0)
         history = HistoryStore.trimmed(history)
         store.save(history)
+        updateSearchText(made)
         return made
     }
 
@@ -1237,6 +1257,28 @@ final class AppState {
         pictureVersions[item.id, default: 0] += 1
         FloatingShotController.shared.refresh(item)
         Task { await refreshThumbnail(item) }
+        updateSearchText(item)
+    }
+
+    @ObservationIgnored private var textUpdates: [UUID: Task<Void, Never>] = [:]
+
+    /// The old text goes away at once: it may have what is hidden now. If the new picture can't be read,
+    /// the screenshot is found only by its name.
+    private func updateSearchText(_ item: HistoryItem) {
+        func set(_ text: String?) {
+            guard let index = history.firstIndex(where: { $0.id == item.id }), history[index].searchText != text else { return }
+            history[index].searchText = text
+            store.save(history)
+        }
+        set(nil)
+        textUpdates[item.id]?.cancel()
+        textUpdates[item.id] = Task {
+            let lines = await OCRService.recognize(url: item.currentURL)
+            // The picture has changed again: its own update is on the way.
+            guard !Task.isCancelled else { return }
+            textUpdates[item.id] = nil
+            set(Processor.searchable(lines.map(\.text).joined(separator: "\n")))
+        }
     }
 
     func rename(_ item: HistoryItem, to raw: String) {
