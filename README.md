@@ -128,7 +128,7 @@ A short welcome then helps you take the first screenshot. Only new screenshots a
 - **Feedback is up to you.** ScreenShelf only opens Telegram or GitHub with your text filled in, plus the app and macOS versions. You press Send yourself.
 - **Private data stays out of file names.** Card numbers, phones, emails, amounts and tokens are filtered out. Detection is automatic and can miss something, so check before you share.
 - **Updates are verified.** An update is installed only if it's signed with the same certificate as your current version.
-- **Originals don’t outlive deleted screenshots.** The version from before edits and blur stays on your Mac so you can go back to it. When you delete the screenshot, its original is erased when ScreenShelf quits or within about a day. If ScreenShelf can’t find a screenshot, Settings → Screenshots shows its original and lets you delete it.
+- **Originals don’t outlive deleted screenshots.** The version from before edits and blur stays on your Mac so you can go back to it. Right-click the screenshot → Delete Original to erase it sooner. When you delete the screenshot, its original is erased when ScreenShelf quits or within about a day. If ScreenShelf can’t find a screenshot, Settings → Screenshots shows its original and lets you delete it.
 - **No third-party code.** Only Apple frameworks.
 
 Found a vulnerability? See [SECURITY.md](SECURITY.md).

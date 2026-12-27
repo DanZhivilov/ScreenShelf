@@ -248,6 +248,7 @@ struct ShelfCard: View {
                 }
                 if state.hasEditBackup(item) {
                     Button(tr("Вернуть как было до правок", "Revert to Original")) { state.restoreEdit(item) }
+                    Button(tr("Удалить оригинал…", "Delete Original…")) { state.deleteOriginals(of: [item]) }
                 }
             }
             if item.isRenamed {

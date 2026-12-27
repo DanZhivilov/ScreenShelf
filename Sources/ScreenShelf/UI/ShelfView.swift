@@ -26,6 +26,8 @@ struct ShelfView: View {
     static let sectionSpacing: CGFloat = 6
     static let headerHeight: CGFloat = 28
     static let footerHeight: CGFloat = 30
+    /// The second line of a toast.
+    static let noteHeight: CGFloat = 18
 
     /// Height of the whole shelf. The window sets the size and the content fills it,
     /// so they can't drift apart during animation.
@@ -54,14 +56,14 @@ struct ShelfView: View {
             // The toast takes the place of the bottom row instead of expanding the shelf.
             ZStack {
                 if let toast = state.shelf.toast {
-                    ToastRow(toast: toast) { state.shelf.runToastAction() }
+                    ToastRow(toast: toast, action: state.shelf.runToastAction, noteAction: state.shelf.runToastNote)
                         .transition(.opacity)
                 } else {
                     footer
                         .transition(.opacity)
                 }
             }
-            .frame(height: Self.footerHeight)
+            .frame(height: Self.footerHeight + (state.shelf.toast?.note == nil ? 0 : Self.noteHeight))
             .animation(.easeInOut(duration: 0.2), value: state.shelf.toast == nil)
         }
         .padding(Self.padding)
@@ -294,26 +296,37 @@ private struct ShelfDensity: View {
 
 
 /// Toast above the bottom row: what happened and, if possible, a button (Undo).
-private struct ToastRow: View {
+struct ToastRow: View {
     let toast: ShelfToast
     let action: () -> Void
+    let noteAction: () -> Void
 
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: toast.symbol)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.glassSecondary)
-            Text(toast.text.text)
-                .font(.system(size: 11, weight: .medium))
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .help(toast.details?.text ?? toast.text.text)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if let title = toast.actionTitle {
-                Button(title.text, action: action)
-                    .buttonStyle(.plain)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
+        VStack(spacing: 4) {
+            HStack(spacing: 8) {
+                Image(systemName: toast.symbol)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.glassSecondary)
+                    .frame(width: 16)
+                Text(toast.text.text)
+                    .font(.system(size: 11, weight: .medium))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(toast.details?.text ?? toast.text.text)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let title = toast.actionTitle { button(title, action) }
+            }
+            if let note = toast.note {
+                HStack(spacing: 8) {
+                    Text(note.text.text)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.glassSecondary)
+                        .lineLimit(1)
+                        .help(note.text.text)
+                        .padding(.leading, 24)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    button(note.buttonTitle, noteAction)
+                }
             }
         }
         .padding(.horizontal, 10)
@@ -322,5 +335,13 @@ private struct ToastRow: View {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(Color.primary.opacity(0.07))
         )
+    }
+
+    private func button(_ title: Phrase, _ action: @escaping () -> Void) -> some View {
+        Button(title.text, action: action)
+            .buttonStyle(.plain)
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(Color.accentColor)
+            .fixedSize()
     }
 }

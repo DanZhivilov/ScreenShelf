@@ -1796,18 +1796,64 @@ final class AppState {
     private func showRedacted(_ result: RedactResult) {
         // The names now: some may have changed since.
         let hidden = result.hidden.map { item in history.first { $0.id == item.id } ?? item }
+        let note = hidden.isEmpty ? nil : ShelfToast.Note(
+            text: hidden.count == 1 ? Phrase("Оригинал на этом Маке", "The original is kept on this Mac")
+                : Phrase("Оригиналы на этом Маке", "Originals are kept on this Mac"),
+            buttonTitle: hidden.count == 1 ? Phrase("Удалить оригинал…", "Delete Original…") : Phrase("Удалить оригиналы…", "Delete Originals…")
+        ) { AppState.shared.deleteOriginals(of: hidden) }
         if result.total == 1, let item = hidden.first {
             copy(item)
             shelf.showToast(
                 result.text,
                 symbol: result.isIncomplete ? "exclamationmark.triangle" : "eye.slash",
-                actionTitle: Phrase("Поправить", "Adjust")
+                actionTitle: Phrase("Поправить", "Adjust"),
+                note: note
             ) { AppState.shared.openEditor(item) }
         } else {
             copyFiles(hidden)
             shelf.showToast(result.text, symbol: !result.isIncomplete ? (hidden.isEmpty ? "checkmark.shield" : "eye.slash")
-                : "exclamationmark.triangle", details: result.details)
+                : "exclamationmark.triangle", details: result.details, note: note)
         }
+    }
+
+    /// Tests answer instead of the user.
+    @ObservationIgnored lazy var confirmDeleteOriginal: (Int) -> Bool = { [unowned self] in askToDeleteOriginal($0) }
+
+    /// The screenshots stay as they are now, for good. Only at the user's request.
+    func deleteOriginals(of items: [HistoryItem]) {
+        let edited = items.filter(hasEditBackup)
+        guard !edited.isEmpty, confirmDeleteOriginal(edited.count) else { return }
+        // They work with the original right now.
+        let busy = Set(openEditors.keys).union(redacting ? edited.map(\.id) : [])
+        guard busy.isDisjoint(with: edited.map(\.id)) else {
+            shelf.showToast(Phrase("Оригинал не удалён: сначала закрой редактор", "Original not deleted: close the editor first"),
+                            symbol: "exclamationmark.triangle")
+            return
+        }
+        edited.forEach { EditBackup.remove($0.id) }
+        let left = edited.filter(hasEditBackup).count
+        shelf.showToast(
+            left > 0 ? Phrase("Не получилось удалить: \(left)", "Couldn’t delete: \(left)")
+                : edited.count == 1 ? Phrase("Оригинал удалён", "Original deleted")
+                : Phrase("Оригиналы удалены: \(edited.count)", "Originals deleted: \(edited.count)"),
+            symbol: left > 0 ? "exclamationmark.triangle" : "checkmark.circle.fill"
+        )
+    }
+
+    private func askToDeleteOriginal(_ count: Int) -> Bool {
+        shelf.hold("dialog")
+        defer { shelf.release("dialog") }
+        NSApp.comeForward()
+        let alert = NSAlert()
+        alert.messageText = count == 1 ? tr("Удалить оригинал?", "Delete the original?")
+            : tr("Удалить оригиналы (\(count))?", "Delete the originals (\(count))?")
+        alert.informativeText = tr(
+            "Скрин останется таким, как сейчас. Снять размытие, поправить старые правки или вернуть его как было уже не получится.",
+            "The screenshot stays as it is now. You won’t be able to remove the blur, change earlier edits or revert it."
+        )
+        alert.addButton(withTitle: tr("Отмена", "Cancel")).keyEquivalent = "\u{1b}"
+        alert.addButton(withTitle: tr("Удалить", "Delete")).hasDestructiveAction = true
+        return alert.runModal() == .alertSecondButtonReturn
     }
 
     /// Translates screenshot text into the interface language (or the other one if it already matches) with the system translator, offline.

@@ -354,6 +354,7 @@ private struct HistoryTile: View {
             }
             if state.hasEditBackup(item) {
                 Button(tr("Вернуть как было до правок", "Revert to Original")) { state.restoreEdit(item) }
+                Button(tr("Удалить оригинал…", "Delete Original…")) { state.deleteOriginals(of: [item]) }
             }
             Divider()
             Button(tr("Скопировать текст", "Copy Text")) { state.copyText(item) }

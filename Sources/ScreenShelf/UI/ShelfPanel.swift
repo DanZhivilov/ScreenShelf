@@ -40,6 +40,14 @@ struct ShelfToast: Identifiable {
     let action: (@MainActor () -> Void)?
     /// The tooltip, if the text itself doesn't say everything.
     var details: Phrase?
+    /// The second line with a button of its own.
+    var note: Note?
+
+    struct Note {
+        let text: Phrase
+        let buttonTitle: Phrase
+        let action: @MainActor () -> Void
+    }
 }
 
 @MainActor
@@ -104,14 +112,15 @@ final class ShelfController {
     @ObservationIgnored private var toastTask: Task<Void, Never>?
 
     func showToast(_ text: Phrase, symbol: String = "checkmark.circle.fill",
-                   actionTitle: Phrase? = nil, details: Phrase? = nil, action: (@MainActor () -> Void)? = nil) {
-        let next = ShelfToast(text: text, symbol: symbol, actionTitle: actionTitle, action: action, details: details)
+                   actionTitle: Phrase? = nil, details: Phrase? = nil, note: ShelfToast.Note? = nil,
+                   action: (@MainActor () -> Void)? = nil) {
+        let next = ShelfToast(text: text, symbol: symbol, actionTitle: actionTitle, action: action, details: details, note: note)
         toast = next
         if panel == nil { show() }
         AccessibilityNotification.Announcement(text.text).post()
         toastTask?.cancel()
         // Toasts with a button, details or in progress stay longer, a short "Copied" doesn't linger.
-        let seconds = details != nil ? 8.0 : actionTitle != nil || text.ru.hasSuffix("…") ? 5.0 : 2.5
+        let seconds = details != nil || note != nil ? 8.0 : actionTitle != nil || text.ru.hasSuffix("…") ? 5.0 : 2.5
         toastTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled, let self, self.toast?.id == next.id else { return }
@@ -121,8 +130,10 @@ final class ShelfController {
         relayoutSoon()
     }
 
-    func runToastAction() {
-        let action = toast?.action
+    func runToastAction() { closeToast(running: toast?.action) }
+    func runToastNote() { closeToast(running: toast?.note?.action) }
+
+    private func closeToast(running action: (@MainActor () -> Void)?) {
         toastTask?.cancel()
         toast = nil
         action?()
@@ -385,7 +396,7 @@ final class ShelfController {
         let needed = ShelfView.listHeight(forCards: max(state.visibleShelfItems.count, 1))
         return NSSize(
             width: CGFloat(state.shelfWidth),
-            height: ShelfView.height(list: CGFloat(min(needed, state.shelfListHeight)))
+            height: ShelfView.height(list: CGFloat(min(needed, state.shelfListHeight))) + (toast?.note == nil ? 0 : ShelfView.noteHeight)
         )
     }
 
