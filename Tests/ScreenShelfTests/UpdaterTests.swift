@@ -24,7 +24,7 @@ import Testing
     }
 
     /// A signed app of about 3 MB that does nothing.
-    private func makeApp(_ app: URL, version: String) throws {
+    private func makeApp(_ app: URL, version: String, oldFile: Bool = false) throws {
         let contents = app.appendingPathComponent("Contents")
         for name in ["MacOS", "Resources"] {
             try fm.createDirectory(at: contents.appendingPathComponent(name), withIntermediateDirectories: true)
@@ -37,6 +37,7 @@ import Testing
         var noise = Data(count: 3_000_000)
         noise.withUnsafeMutableBytes { arc4random_buf($0.baseAddress, $0.count) }
         try noise.write(to: contents.appendingPathComponent("Resources/data"))
+        if oldFile { try Data("old".utf8).write(to: contents.appendingPathComponent("Resources/old.strings")) }
         try run("/usr/bin/codesign", ["--force", "--sign", "-", app.path])
     }
 
@@ -103,7 +104,7 @@ import Testing
         defer { try? fm.removeItem(at: folder) }
         let current = folder.appendingPathComponent("ScreenShelf.app"), work = folder.appendingPathComponent("work")
         let new = work.appendingPathComponent("ScreenShelf.app")
-        try makeApp(current, version: "1.0")
+        try makeApp(current, version: "1.0", oldFile: true)
         try makeApp(new, version: "2.0")
         let staged = try Updater.stage(new, nextTo: current)
         let ready = Updater.Prepared(staged: staged, currentApp: current, work: work)
@@ -111,6 +112,7 @@ import Testing
         let swap = try Updater.startSwap(ready, after: 999_999_999, open: "/usr/bin/true")
         swap.waitUntilExit()
         #expect(version(current) == "2.0")
+        #expect(!fm.fileExists(atPath: current.appendingPathComponent("Contents/Resources/old.strings").path), "nothing of the old version")
         #expect(isIntact(current))
         #expect(try fm.contentsOfDirectory(atPath: folder.path) == ["ScreenShelf.app"])
     }
@@ -193,10 +195,11 @@ import Testing
         defer { try? fm.removeItem(at: folder) }
         let place = folder.appendingPathComponent("Apps"), new = folder.appendingPathComponent("ScreenShelf.app")
         let current = place.appendingPathComponent("ScreenShelf.app")
-        try makeApp(current, version: "1.0")
+        try makeApp(current, version: "1.0", oldFile: true)
         try makeApp(new, version: "2.0")
         #expect(try install(new, to: place, work: folder).contains("OPENED"))
         #expect(version(current) == "2.0")
+        #expect(!fm.fileExists(atPath: current.appendingPathComponent("Contents/Resources/old.strings").path), "nothing of the old version")
         #expect(isIntact(current))
         #expect(try fm.contentsOfDirectory(atPath: place.path) == ["ScreenShelf.app"])
     }

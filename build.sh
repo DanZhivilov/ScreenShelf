@@ -6,7 +6,14 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 PROJECT="$(pwd)"
-APP="build/ScreenShelf.app"
+# Spotlight doesn't look into .noindex, so macOS doesn't learn about this copy from it.
+APP="build/app.noindex/ScreenShelf.app"
+
+# Two registered copies are two sets of items in Finder Services, or a wrong copy that answers them.
+# The files stay, only the entry of this copy in Launch Services goes away.
+forget_copy() {
+    /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$PROJECT/$1" >/dev/null 2>&1 || true
+}
 
 echo "▸ Compiling..."
 swift build -c release
@@ -77,6 +84,8 @@ if [ "${1:-}" = "--release" ]; then
     rm -rf "$STAGE"
     # The DMG is for people. The zip stays: install.sh and the updater download it by name.
     bash Support/dmg/make-dmg.sh "$APP" dist/ScreenShelf.dmg
+    forget_copy "$APP"
+    forget_copy "$STAGE/ScreenShelf.app"
     echo "✓ Done: $PROJECT/dist/ScreenShelf.zip"
     exit 0
 fi
@@ -91,6 +100,7 @@ DEST="$DEST_DIR/ScreenShelf.app"
 echo "▸ Installing to $DEST..."
 rm -rf "$DEST"
 ditto "$APP" "$DEST"
+forget_copy "$APP"
 
 echo "✓ Done: $DEST"
 
