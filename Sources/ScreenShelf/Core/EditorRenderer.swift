@@ -16,6 +16,8 @@ struct EditDocument: Codable, Equatable {
     var background: BeautyStyle?
     /// Crop (source pixels, Y axis down). nil means no crop.
     var crop: CGRect?
+    /// Coordinates are on the picture as it is shown. nil: from 2.14.2 and earlier, on the pixels as they lie in the file.
+    var upright: Bool?
 }
 
 /// Renders the final image and writes it over the source file.
@@ -54,12 +56,22 @@ enum EditorRenderer {
         return CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
     }
 
-    /// Full image and its properties (DPI and so on).
+    /// Full image, upright as every app shows it, and its properties (DPI and so on).
+    /// Saved files get no EXIF orientation, so nothing turns them a second time.
     static func load(_ url: URL) -> (image: CGImage, properties: [CFString: Any])? {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
-        else { return nil }
-        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] ?? [:]
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        var properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] ?? [:]
+        guard let orientation = ImageOrientation(properties) else {
+            return CGImageSourceCreateImageAtIndex(source, 0, nil).map { ($0, properties) }
+        }
+        let size = orientation.upright(orientation.stored)
+        guard let image = Thumbnailer.cgImage(url: url, maxPixelSize: Int(max(size.width, size.height))),
+              image.width == Int(size.width), image.height == Int(size.height) else { return nil }
+        if orientation.isTurned {
+            let dpi = properties[kCGImagePropertyDPIWidth]
+            properties[kCGImagePropertyDPIWidth] = properties[kCGImagePropertyDPIHeight]
+            properties[kCGImagePropertyDPIHeight] = dpi
+        }
         return (image, properties)
     }
 

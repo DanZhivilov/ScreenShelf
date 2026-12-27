@@ -28,7 +28,8 @@ enum Stitcher {
                   let height = props[kCGImagePropertyPixelHeight] as? Int,
                   width > 0, height > 0
             else { throw Failure.read }
-            sizes.append((width, height))
+            let isTurned = ImageOrientation(props)?.isTurned == true
+            sizes.append(isTurned ? (height, width) : (width, height))
             if index == 0 {
                 if let dpi = props[kCGImagePropertyDPIWidth] { dpiProperties[kCGImagePropertyDPIWidth] = dpi }
                 if let dpi = props[kCGImagePropertyDPIHeight] { dpiProperties[kCGImagePropertyDPIHeight] = dpi }
@@ -59,10 +60,8 @@ enum Stitcher {
                 let image: CGImage?
                 if scale < 1 {
                     image = Thumbnailer.cgImage(url: url, maxPixelSize: max(width, height))
-                } else if let source = CGImageSourceCreateWithURL(url as CFURL, nil) {
-                    image = CGImageSourceCreateImageAtIndex(source, 0, nil)
                 } else {
-                    image = nil
+                    image = EditorRenderer.load(url)?.image
                 }
                 guard let image else { return false }
                 top -= height

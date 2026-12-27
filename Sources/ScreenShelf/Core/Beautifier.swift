@@ -101,10 +101,8 @@ enum Beautifier {
 
     /// Creates `<name>-styled.png` (`-красиво.png` in Russian) next to the source and returns its URL.
     static func render(_ source: URL, style: BeautyStyle) throws -> URL {
-        guard let imageSource = CGImageSourceCreateWithURL(source as CFURL, nil),
-              let image = CGImageSourceCreateImageAtIndex(imageSource, 0, nil)
-        else { throw Failure.read }
-        guard let output = compose(image, style: style) else { throw Failure.draw }
+        guard let loaded = EditorRenderer.load(source) else { throw Failure.read }
+        guard let output = compose(loaded.image, style: style) else { throw Failure.draw }
 
         let base = source.deletingPathExtension().lastPathComponent + tr("-красиво", "-styled")
         let destinationURL = FileOrganizer.uniqueURL(
@@ -116,10 +114,8 @@ enum Beautifier {
 
         // Keep the pixel density (Retina 144 dpi) so the image opens at its real size.
         var properties: [CFString: Any] = [:]
-        if let sourceProps = CGImageSourceCopyPropertiesAtIndex(imageSource, 0, nil) as? [CFString: Any] {
-            if let dpi = sourceProps[kCGImagePropertyDPIWidth] { properties[kCGImagePropertyDPIWidth] = dpi }
-            if let dpi = sourceProps[kCGImagePropertyDPIHeight] { properties[kCGImagePropertyDPIHeight] = dpi }
-        }
+        if let dpi = loaded.properties[kCGImagePropertyDPIWidth] { properties[kCGImagePropertyDPIWidth] = dpi }
+        if let dpi = loaded.properties[kCGImagePropertyDPIHeight] { properties[kCGImagePropertyDPIHeight] = dpi }
         CGImageDestinationAddImage(destination, output, properties as CFDictionary)
         guard CGImageDestinationFinalize(destination) else { throw Failure.write }
         return destinationURL

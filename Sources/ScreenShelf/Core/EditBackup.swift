@@ -86,9 +86,12 @@ enum EditBackup {
     /// Our edits can be continued only while the file is ours. Otherwise the file itself is the base.
     static func source(_ id: UUID, _ file: URL) -> EditSource? {
         guard let fingerprint = fingerprint(file) else { return nil }
-        if exists(id), let document = loadDocument(id), isOurs(id, file, fingerprint: fingerprint) {
-            let base = baseURL(for: id)
-            return EditSource(url: fileExists(base) ? base : url(for: id), document: document, fingerprint: fingerprint)
+        if exists(id), var document = loadDocument(id), isOurs(id, file, fingerprint: fingerprint) {
+            let base = baseURL(for: id), picture = fileExists(base) ? base : url(for: id)
+            if document.upright != true, let orientation = ImageOrientation(of: picture) {
+                document = orientation.upright(document)
+            }
+            return EditSource(url: picture, document: document, fingerprint: fingerprint)
         }
         return EditSource(url: file, document: nil, fingerprint: fingerprint)
     }
@@ -121,6 +124,8 @@ enum EditBackup {
             throw error
         }
         remember(id, at: file)
+        var document = document
+        document.upright = true
         // If any of this fails, the file no longer matches the record and becomes a base itself.
         guard let data = try? JSONEncoder().encode(document),
               (try? data.write(to: documentURL(for: id), options: .atomic)) != nil else { return }
