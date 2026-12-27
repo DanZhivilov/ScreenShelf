@@ -46,32 +46,12 @@ struct MenuContent: View {
             .keyboardShortcut(",")
         Button(tr("Написать разработчику…", "Send Feedback…")) { state.showSettings(tab: .feedback) }
 
-        if let error = state.updateError {
+        if state.isDeveloperBuild {
             Divider()
-            Text("⚠︎ \(error)")
-            Button("Показать лог ошибки") { state.openUpdateLog() }
+            Menu(tr("Разработка", "Developer")) { DeveloperMenu() }
         }
 
         Divider()
-
-        if state.isDeveloperBuild {
-            Menu("Разработка") {
-                Button(state.updating ? "Обновляю… (около минуты)" : "Обновить ScreenShelf") {
-                    state.updateApp()
-                }
-                .disabled(state.updating)
-                Text("Версия от \(state.buildTime)")
-                Button("Выпустить обновление…") { state.promptRelease() }
-                    .disabled(state.updating)
-                if let status = state.releaseStatus {
-                    Text(status)
-                }
-                Divider()
-                Button("Перечитать папку скриншотов") { state.startWatching() }
-                Button("Открыть журнал") { state.openDebugLog() }
-                Button("Показать приветствие") { state.showWelcome() }
-            }
-        }
 
         Button(tr("Выйти", "Quit ScreenShelf")) { NSApplication.shared.terminate(nil) }
     }
@@ -82,7 +62,7 @@ struct MenuContent: View {
         let status = state.updateStatus(), text = status.text(version: state.currentVersion).text
         switch status {
         case .available:
-            Button { state.isDeveloperBuild ? state.updateApp() : state.showUpdateWindow() } label: {
+            Button { state.isDeveloperBuild ? Developer.shared.rebuild() : state.showUpdateWindow() } label: {
                 Label(text, systemImage: "arrow.down.circle.fill")
             }
         case .checking, .latest, .installing:

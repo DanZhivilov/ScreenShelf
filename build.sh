@@ -2,6 +2,7 @@
 # Builds and installs ScreenShelf without Xcode.
 #   ./build.sh        — build and install to Applications
 #   ./build.sh --run  — build, install and relaunch
+#   ./build.sh --staged PATH — build and put a copy at PATH. The app replaces itself with it after it quits
 #   ./build.sh --release — package dist/ScreenShelf.dmg and dist/ScreenShelf.zip
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -14,6 +15,9 @@ APP="build/app.noindex/ScreenShelf.app"
 forget_copy() {
     /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$PROJECT/$1" >/dev/null 2>&1 || true
 }
+
+# Before compiling: what is changed meanwhile isn't in this build.
+SOURCES="$(bash Support/source-hash.sh)"
 
 echo "▸ Compiling..."
 swift build -c release
@@ -29,6 +33,7 @@ cp Support/Info.plist "$APP/Contents/Info.plist"
 if [ "${1:-}" != "--release" ]; then
     # Local builds only: developer menu and debug log.
     /usr/libexec/PlistBuddy -c "Add :ScreenShelfProject string $PROJECT" "$APP/Contents/Info.plist"
+    /usr/libexec/PlistBuddy -c "Add :ScreenShelfSources string $SOURCES" "$APP/Contents/Info.plist"
 fi
 /usr/libexec/PlistBuddy -c "Add :ScreenShelfBuilt string $(date '+%d.%m-%H:%M')" "$APP/Contents/Info.plist"
 
@@ -87,6 +92,15 @@ if [ "${1:-}" = "--release" ]; then
     forget_copy "$APP"
     forget_copy "$STAGE/ScreenShelf.app"
     echo "✓ Done: $PROJECT/dist/ScreenShelf.zip"
+    exit 0
+fi
+
+if [ "${1:-}" = "--staged" ]; then
+    rm -rf "${2:?Where to put the copy}"
+    ditto "$APP" "$2"
+    forget_copy "$APP"
+    codesign --verify --deep --strict "$2"
+    echo "✓ Done: $2"
     exit 0
 fi
 

@@ -369,7 +369,7 @@ private struct UpdateStatusRow: View {
             switch status {
             case let .available(version):
                 Button(tr("Обновить до \(version)", "Update to \(version)")) {
-                    state.isDeveloperBuild ? state.updateApp() : state.showUpdateWindow()
+                    state.isDeveloperBuild ? Developer.shared.rebuild() : state.showUpdateWindow()
                 }
                 .buttonStyle(.borderedProminent)
             case .checking, .installing:

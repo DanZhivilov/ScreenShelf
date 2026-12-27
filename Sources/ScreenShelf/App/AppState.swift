@@ -209,10 +209,6 @@ final class AppState {
         pending.contains { $0.id == item.id }
     }
     var hotKeyError: Phrase?
-    var updating = false
-    var updateError: String?
-    var publishing = false
-    var publishResult: String?
     var launchAtLogin: Bool = SMAppService.mainApp.status == .enabled
     var loginError: Phrase?
 
@@ -424,6 +420,7 @@ final class AppState {
         startOriginalChecks()
         observeFolderChanges()
         reportHistoryProblem()
+        Developer.shared.start()
         if UserDefaults.standard.bool(forKey: Self.welcomeKey) || !AppProfile.isReal {
             startWatching()
         } else {
@@ -2111,156 +2108,11 @@ final class AppState {
 
     // MARK: Developer builds
 
-    var buildTime: String {
-        (Bundle.main.object(forInfoDictionaryKey: "ScreenShelfBuilt") as? String)?
-            .replacingOccurrences(of: "-", with: " ") ?? "—"
-    }
-
     /// Developer menu items appear only in local builds made from source.
-    var isDeveloperBuild: Bool { projectURL != nil }
+    var isDeveloperBuild: Bool { Developer.shared.project != nil }
 
     func openDebugLog() {
         NSWorkspace.shared.open(DebugLog.url)
-    }
-
-    private var projectURL: URL? {
-        (Bundle.main.object(forInfoDictionaryKey: "ScreenShelfProject") as? String)
-            .map { URL(fileURLWithPath: $0, isDirectory: true) }
-    }
-
-    /// Rebuilds the app from source and relaunches it.
-    func updateApp() {
-        guard !updating else { return }
-        guard let project = projectURL else {
-            updateError = "Не знаю, где лежит проект"
-            return
-        }
-        updating = true
-        updateError = nil
-        lastLogName = "update.log"
-        DebugLog.write("update started")
-        Task {
-            let status = await Self.runScript("build.sh", arguments: [], project: project, log: "update.log")
-            if status == 0 {
-                DebugLog.write("update built, relaunching")
-                guard await settleEdits() else {
-                    updating = false
-                    return
-                }
-                Self.relaunch()
-                NSApplication.shared.terminate(nil)
-            } else {
-                DebugLog.write("update failed: \(status)")
-                updating = false
-                updateError = "Сборка не удалась"
-            }
-        }
-    }
-
-    @ObservationIgnored private var lastLogName = "update.log"
-
-    func openUpdateLog() {
-        guard let project = projectURL else { return }
-        NSWorkspace.shared.open(project.appendingPathComponent(lastLogName))
-    }
-
-    var releaseStatus: String?
-
-    /// Asks for release notes and publishes an update.
-    func promptRelease() {
-        guard !updating, projectURL != nil else { return }
-        NSApp.comeForward()
-        let alert = NSAlert()
-        alert.messageText = "Выпустить обновление"
-        alert.informativeText = "Коротко: что нового? Это будет видно на GitHub."
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 24))
-        field.placeholderString = "Например: новые цвета полочки"
-        alert.accessoryView = field
-        alert.addButton(withTitle: "Выпустить")
-        alert.addButton(withTitle: "Отмена")
-        alert.window.initialFirstResponder = field
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        let notes = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        releaseUpdate(notes: notes.isEmpty ? "Обновление ScreenShelf" : notes)
-    }
-
-    /// New version: bump the number, build, push the code, upload ScreenShelf.zip to Releases.
-    private func releaseUpdate(notes: String) {
-        guard let project = projectURL else { return }
-        updating = true
-        updateError = nil
-        releaseStatus = nil
-        lastLogName = "release.log"
-        Task {
-            let status = await Self.runScript("release.sh", arguments: [notes], project: project, log: "release.log")
-            updating = false
-            if status == 0 {
-                releaseStatus = "Обновление выпущено ✓"
-            } else {
-                updateError = "Выпуск не удался"
-            }
-        }
-    }
-
-    /// Commits and pushes to GitHub.
-    func publishToGitHub() {
-        guard !publishing else { return }
-        guard let project = projectURL else {
-            publishResult = "Не знаю, где лежит проект"
-            return
-        }
-        publishing = true
-        publishResult = nil
-        let formatter = DateFormatter()
-        formatter.dateFormat = "dd.MM HH:mm"
-        let message = "Обновление \(formatter.string(from: Date()))"
-        Task {
-            let status = await Self.runScript("publish.sh", arguments: [message], project: project, log: "publish.log")
-            publishing = false
-            publishResult = status == 0 ? "Отправлено на GitHub ✓" : "Не удалось отправить"
-            DebugLog.write("publish finished: \(status)")
-        }
-    }
-
-    func openPublishLog() {
-        guard let project = projectURL else { return }
-        NSWorkspace.shared.open(project.appendingPathComponent("publish.log"))
-    }
-
-    nonisolated private static func runScript(_ script: String, arguments: [String],
-                                              project: URL, log logName: String) async -> Int32 {
-        await withCheckedContinuation { continuation in
-            let log = project.appendingPathComponent(logName)
-            FileManager.default.createFile(atPath: log.path, contents: nil)
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/bin/bash")
-            process.arguments = [project.appendingPathComponent(script).path] + arguments
-            process.currentDirectoryURL = project
-            var environment = ProcessInfo.processInfo.environment
-            environment["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin:" + (environment["PATH"] ?? "")
-            process.environment = environment
-            if let handle = try? FileHandle(forWritingTo: log) {
-                process.standardOutput = handle
-                process.standardError = handle
-            }
-            process.terminationHandler = { finished in
-                // Keep a reference to the process while it runs.
-                _ = process
-                continuation.resume(returning: finished.terminationStatus)
-            }
-            do {
-                try process.run()
-            } catch {
-                continuation.resume(returning: -1)
-            }
-        }
-    }
-
-    private static func relaunch() {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/bin/sh")
-        process.arguments = ["-c", "sleep 1; open \"$0\"", Bundle.main.bundlePath]
-        try? process.run()
     }
 
     // MARK: Settings
