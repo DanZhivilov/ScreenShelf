@@ -247,6 +247,11 @@ enum EditorRenderer {
             try? FileManager.default.removeItem(at: temp)
             throw error
         }
+        // The new file has no EXIF, place or thumbnail, but macOS moves the attributes of the old one to it.
+        // This one is the address the picture was downloaded from, and the original is still there.
+        if removexattr(url.path, "com.apple.metadata:kMDItemWhereFroms", 0) != 0, errno != ENOATTR {
+            Log.files.error("Couldn't remove the source address: \(errno)")
+        }
     }
 
     /// A hidden temporary file in the same folder and format.
