@@ -143,7 +143,7 @@ struct ShelfCard: View {
                 Button(selected ? tr("Снять выделение", "Deselect") : tr("Выделить", "Select")) { shelf.toggleSelection(item.id) }
                 Button(tr("Копировать", "Copy")) { copy() }
                 Button(tr("Переименовать", "Rename")) { shelf.renamingID = item.id }
-                if !item.isVideo {
+                if item.isEditable {
                     Button(tr("Редактировать", "Edit")) { state.openEditor(item) }
                 }
                 Button(tr("В корзину", "Move to Trash")) { state.trash(item) }
@@ -231,15 +231,21 @@ struct ShelfCard: View {
             if !item.isVideo {
                 Button(tr("Поверх всех окон", "Keep on Top")) { FloatingShotController.shared.show(item.currentURL) }
                 Button(tr("Пипетка цвета", "Color Picker")) { FloatingShotController.shared.show(item.currentURL, pickColor: true) }
-                let count = state.redactTargets(for: item).count
-                Button(count > 1 ? tr("Скрыть личное: \(count)", "Hide Private Info in \(count)") : tr("Скрыть личное", "Hide Private Info")) {
-                    state.redactPrivate(item)
+                let count = state.redactTargets(for: item).filter(\.isEditable).count
+                if count > 0 {
+                    Button(count > 1 ? tr("Скрыть личное: \(count)", "Hide Private Info in \(count)") : tr("Скрыть личное", "Hide Private Info")) {
+                        state.redactPrivate(item)
+                    }
                 }
                 Button(tr("Скопировать текст", "Copy Text")) { state.copyText(item) }
                 Button(tr("Перевести текст", "Translate Text")) { state.translateText(item) }
                 Button(tr("Открыть ссылку или QR-код…", "Open Link or QR Code…")) { state.findLinks(item) }
                 Divider()
-                Button(tr("Редактировать…", "Edit…")) { state.openEditor(item) }
+                if item.isEditable {
+                    Button(tr("Редактировать…", "Edit…")) { state.openEditor(item) }
+                } else {
+                    Text(HistoryItem.gifNote.text)
+                }
                 if state.hasEditBackup(item) {
                     Button(tr("Вернуть как было до правок", "Revert to Original")) { state.restoreEdit(item) }
                 }
@@ -254,7 +260,7 @@ struct ShelfCard: View {
 
     private var actions: some View {
         HStack(spacing: 0) {
-            if !item.isVideo {
+            if item.isEditable {
                 iconButton("pencil", help: tr("Редактировать: скрыть, стрелка, рамка", "Edit: hide, arrow, rectangle")) { state.openEditor(item) }
             }
             iconButton("doc.on.doc", help: tr("Копировать", "Copy")) { copy() }

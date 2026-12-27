@@ -6,11 +6,17 @@ struct RedactResult {
     private(set) var alreadyHidden: [HistoryItem] = []
     private(set) var nothingPrivate: [HistoryItem] = []
     private(set) var failed: [HistoryItem] = []
+    /// GIFs: nothing is ever hidden in them.
+    private(set) var skipped: [HistoryItem] = []
     private(set) var places = 0
     /// Files whose names had something of it: without it now, or still with it.
     private var cleanedNames = Set<UUID>(), leftNames = Set<UUID>()
 
-    var total: Int { hidden.count + alreadyHidden.count + nothingPrivate.count + failed.count }
+    var total: Int { hidden.count + alreadyHidden.count + nothingPrivate.count + failed.count + skipped.count }
+
+    mutating func skip(_ item: HistoryItem) {
+        if !skipped.contains(where: { $0.id == item.id }) { skipped.append(item) }
+    }
 
     /// nil: it didn't work. A file that comes twice is counted once, and "hidden" stays "hidden".
     mutating func add(_ outcome: Redactor.Outcome?, name: PrivateName.Change = .unchanged, for item: HistoryItem) {
@@ -34,10 +40,11 @@ struct RedactResult {
     }
 
     /// Something private is still visible, on a picture or in a name.
-    var isIncomplete: Bool { !failed.isEmpty || !leftNames.isEmpty }
+    var isIncomplete: Bool { !failed.isEmpty || !skipped.isEmpty || !leftNames.isEmpty }
 
     var text: Phrase {
         if total == 1 {
+            if !skipped.isEmpty { return Phrase("Личное в GIF не скрыто: пропала бы анимация", "GIF not hidden: the animation would be lost") }
             if !leftNames.isEmpty {
                 return hidden.isEmpty
                     ? Phrase("Личное осталось в имени файла", "Private info is still in the file name")
@@ -58,6 +65,7 @@ struct RedactResult {
             alreadyHidden.isEmpty ? nil : Phrase("уже скрыто: \(alreadyHidden.count)", "already hidden: \(alreadyHidden.count)"),
             nothingPrivate.isEmpty ? nil : Phrase("личного нет: \(nothingPrivate.count)", "nothing private: \(nothingPrivate.count)"),
             failed.isEmpty ? nil : Phrase("ошибка: \(failed.count)", "failed: \(failed.count)"),
+            skipped.isEmpty ? nil : Phrase("GIF не скрыты: \(skipped.count)", "GIFs not hidden: \(skipped.count)"),
             leftNames.isEmpty ? nil : Phrase("личное в имени: \(leftNames.count)", "still in the file name: \(leftNames.count)"),
             cleanedNames.isEmpty ? nil : Phrase("имён очищено: \(cleanedNames.count)", "file names cleaned: \(cleanedNames.count)"),
         ].compactMap { $0 }
@@ -70,10 +78,11 @@ struct RedactResult {
 
     /// Which files are not hidden, for the tooltip.
     var details: Phrase? {
-        guard total > 1, !nothingPrivate.isEmpty || !failed.isEmpty else { return nil }
+        guard total > 1, !nothingPrivate.isEmpty || !failed.isEmpty || !skipped.isEmpty else { return nil }
         func names(_ items: [HistoryItem]) -> String { items.map(\.displayName).joined(separator: ", ") }
         let parts = [
             nothingPrivate.isEmpty ? nil : Phrase("Личного нет: \(names(nothingPrivate))", "Nothing private: \(names(nothingPrivate))"),
+            skipped.isEmpty ? nil : Phrase("В GIF личное не скрыто: \(names(skipped))", "Not hidden in GIFs: \(names(skipped))"),
             failed.isEmpty ? nil : Phrase("Ошибка: \(names(failed))", "Failed: \(names(failed))"),
         ].compactMap { $0 }
         return Phrase(parts.map(\.ru).joined(separator: "\n"), parts.map(\.en).joined(separator: "\n"))

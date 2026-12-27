@@ -266,7 +266,12 @@ final class FloatingShotView: NSImageView {
     @objc private func copyImage() {
         guard let image else { return }
         AppProfile.pasteboard.clearContents()
-        AppProfile.pasteboard.writeObjects([image])
+        // The window shows one frame, and the file has them all.
+        if let fileURL, fileURL.pathExtension.lowercased() == "gif" {
+            AppProfile.pasteboard.writeObjects([fileURL as NSURL])
+        } else {
+            AppProfile.pasteboard.writeObjects([image])
+        }
     }
 
     @objc private func revealFile() {

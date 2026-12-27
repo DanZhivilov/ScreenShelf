@@ -69,6 +69,11 @@ struct HistoryItem: Codable, Identifiable, Equatable, Sendable {
 
     var isPinned: Bool { pinned == true }
 
+    var isGIF: Bool { currentURL.pathExtension.lowercased() == "gif" }
+    /// The editor and Hide Private Info save a still picture: a GIF would lose its animation.
+    var isEditable: Bool { !isVideo && !isGIF }
+    static let gifNote = Phrase("GIF нельзя править: пропадёт анимация", "GIFs can’t be edited: the animation would be lost")
+
     var displayName: String { currentURL.lastPathComponent }
     var baseName: String { currentURL.deletingPathExtension().lastPathComponent }
     /// Name for display: what the screenshot is about, without the app, extension and hyphens.

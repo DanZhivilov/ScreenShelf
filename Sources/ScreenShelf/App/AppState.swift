@@ -952,7 +952,8 @@ final class AppState {
     func copy(_ item: HistoryItem) {
         let pasteboard = AppProfile.pasteboard
         pasteboard.clearContents()
-        if !item.isVideo, let image = NSImage(contentsOf: item.currentURL) {
+        // A GIF as a picture would be one still frame.
+        if item.isEditable, let image = NSImage(contentsOf: item.currentURL) {
             pasteboard.writeObjects([image])
         } else {
             pasteboard.writeObjects([item.currentURL as NSURL])
@@ -997,6 +998,10 @@ final class AppState {
 
     func openEditor(_ item: HistoryItem) {
         guard !item.isVideo, !item.failed else { return }
+        guard item.isEditable else {
+            shelf.showToast(HistoryItem.gifNote, symbol: "exclamationmark.circle")
+            return
+        }
         let current = history.first { $0.id == item.id } ?? item
         guard let model = openEditors[current.id] ?? EditorModel(item: current) else {
             Log.files.error("Editor: cannot load image")
@@ -1644,6 +1649,8 @@ final class AppState {
     }
 
     @ObservationIgnored private var redactQueue: [HistoryItem] = []
+    /// GIFs that came with the others: the result tells about them.
+    @ObservationIgnored private var redactSkipped: [HistoryItem] = []
     @ObservationIgnored private var redacting = false
 
     /// "Hide Private Info": blurs card numbers, phones, emails, amounts and tokens.
@@ -1652,7 +1659,7 @@ final class AppState {
     func redactPrivate(_ item: HistoryItem) { redactPrivate(redactTargets(for: item)) }
 
     func redactTargets(for item: HistoryItem) -> [HistoryItem] {
-        shelf.selection.contains(item.id) ? selectedItems.filter { !$0.isVideo } : [item]
+        (shelf.selection.contains(item.id) ? selectedItems : [item]).filter { !$0.isVideo }
     }
 
     /// The only way to hide private info in files: the shelf, History and Services come here.
@@ -1660,8 +1667,16 @@ final class AppState {
     /// write one file. A new request joins the current run, and there is one result for all of it.
     func redactPrivate(_ items: [HistoryItem]) {
         let waiting = Set(redactQueue.map(\.id))
-        let fresh = items.filter { !$0.isVideo && !$0.failed && !waiting.contains($0.id) }
-        guard !fresh.isEmpty else { return }
+        let fresh = items.filter { $0.isEditable && !$0.failed && !waiting.contains($0.id) }
+        let gifs = items.filter { $0.isGIF && !$0.failed }
+        guard !fresh.isEmpty || (redacting && !gifs.isEmpty) else {
+            guard !gifs.isEmpty else { return }
+            var result = RedactResult()
+            gifs.forEach { result.skip($0) }
+            shelf.showToast(result.text, symbol: "exclamationmark.triangle", details: result.details)
+            return
+        }
+        redactSkipped += gifs
         redactQueue += fresh
         let count = redactQueue.count
         shelf.showToast(
@@ -1686,6 +1701,8 @@ final class AppState {
                 result.add(outcome?.outcome, name: name.change, for: name.item)
             }
             redacting = false
+            redactSkipped.forEach { result.skip($0) }
+            redactSkipped = []
             showRedacted(result)
         }
     }

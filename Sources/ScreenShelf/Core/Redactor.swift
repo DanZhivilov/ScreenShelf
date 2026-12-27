@@ -13,7 +13,7 @@ struct PrivatePlace: Equatable, Sendable {
 /// and covers them. All on the Mac, no network. The result is regular editor edits:
 /// the original stays in a backup, and blurs can be moved or removed later.
 enum Redactor {
-    enum Failure: Error { case read, render }
+    enum Failure: Error { case read, render, animated }
 
     enum Outcome: Equatable, Sendable {
         /// The number of areas hidden now.
@@ -26,6 +26,7 @@ enum Redactor {
     /// Hides private info and writes the result over the screenshot. Also returns what is hidden there:
     /// it must not stay in the name of the file.
     static func apply(itemID: UUID, url: URL) async throws -> (outcome: Outcome, texts: [String]) {
+        guard url.pathExtension.lowercased() != "gif" else { throw Failure.animated }
         // Already edited: work with the original and add to its previous edits (as the editor does).
         // Changed by another app since then: work with the file as it is now.
         guard let source = EditBackup.source(itemID, url) else { throw Failure.read }
