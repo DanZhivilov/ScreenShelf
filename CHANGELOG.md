@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.15 (2026-12-28)
 
 - The menu and Settings say clearly whether there is an update: the latest version, a new one to install, a check in progress or a check that failed. A failed check is no longer shown as the latest version.
 - Private info counts as hidden only when all of it is covered. Fixed: card and phone numbers with wide gaps, short codes, IBANs, rotated photos, long and large pictures.
