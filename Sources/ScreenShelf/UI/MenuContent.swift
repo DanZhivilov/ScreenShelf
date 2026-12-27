@@ -13,13 +13,7 @@ struct MenuContent: View {
             Text(tr("● Следит за «\(state.watchedFolder.lastPathComponent)»", "● Watching “\(state.watchedFolder.lastPathComponent)”"))
         }
 
-        if let update = state.availableUpdate {
-            Button(state.installingUpdate
-                ? tr("Обновляю…", "Updating…")
-                : tr("Доступно обновление \(update.version)…", "Update to \(update.version)…")) {
-                state.showUpdateWindow()
-            }
-        }
+        updates
 
         Divider()
 
@@ -50,12 +44,6 @@ struct MenuContent: View {
         ))
         Button(tr("Настройки…", "Settings…")) { state.showSettings() }
             .keyboardShortcut(",")
-        if !state.isDeveloperBuild {
-            Button(tr("Проверить обновления…", "Check for Updates…")) {
-                Task { await state.checkForUpdates(manual: true, alertIfNone: true) }
-            }
-        }
-
         Button(tr("Написать разработчику…", "Send Feedback…")) { state.showSettings(tab: .feedback) }
 
         if let error = state.updateError {
@@ -87,4 +75,25 @@ struct MenuContent: View {
 
         Button(tr("Выйти", "Quit ScreenShelf")) { NSApplication.shared.terminate(nil) }
     }
+
+    /// One line: only a new version is a button that stands out.
+    @ViewBuilder
+    private var updates: some View {
+        let status = state.updateStatus(), text = status.text(version: state.currentVersion).text
+        switch status {
+        case .available:
+            Button { state.isDeveloperBuild ? state.updateApp() : state.showUpdateWindow() } label: {
+                Label(text, systemImage: "arrow.down.circle.fill")
+            }
+        case .checking, .latest, .installing:
+            Text(text)
+        case .unknown:
+            Button(tr("Проверить обновления…", "Check for Updates…")) { check() }
+        case .failed:
+            Text("⚠︎ \(text)")
+            Button(tr("Проверить ещё раз…", "Check Again…")) { check() }
+        }
+    }
+
+    private func check() { Task { await state.checkForUpdates(manual: true, alertIfNone: true) } }
 }

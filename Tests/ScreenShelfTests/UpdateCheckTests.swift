@@ -12,11 +12,12 @@ extension SharedStateTests {
 
         /// Forgets everything the checks have saved.
         private func reset() {
-            for key in ["lastUpdateCheck", "foundUpdate", "skippedUpdateVersion", "updateRemindAfter", "installingUpdateVersion"] {
+            for key in ["lastUpdateCheck", "foundUpdate", "skippedUpdateVersion", "updateRemindAfter", "installingUpdateVersion", "lastGoodUpdateCheck", "updateCheckError"] {
                 UserDefaults.standard.removeObject(forKey: key)
             }
             state.availableUpdate = nil
-            state.updateStatus = nil
+            state.checkingUpdate = false
+            state.restoreFoundUpdate()
             state.updateInstallError = nil
             state.installingUpdate = false
             state.fetchLatest = { nil }
@@ -108,6 +109,88 @@ extension SharedStateTests {
             // Installed already.
             state.restoreFoundUpdate(currentVersion: "99.1")
             #expect(state.availableUpdate == nil)
+        }
+
+        // MARK: What the menu says
+
+        @Test func latestOnlyAfterAnAnswer() async {
+            reset()
+            defer { reset() }
+            #expect(state.updateStatus() == .unknown, "nobody has asked yet")
+            state.fetchLatest = { throw Updater.CheckError.network }
+            await state.checkForUpdates()
+            #expect(state.updateStatus() == .failed(.network))
+            state.fetchLatest = { throw Updater.CheckError.badResponse }
+            await state.checkForUpdates()
+            #expect(state.updateStatus() == .failed(.badResponse))
+            // The same after a relaunch.
+            state.restoreFoundUpdate()
+            #expect(state.updateStatus() == .failed(.badResponse))
+            state.fetchLatest = { nil }
+            await state.checkForUpdates()
+            #expect(state.updateStatus() == .latest)
+            state.restoreFoundUpdate()
+            #expect(state.updateStatus() == .latest)
+            // Checks are turned off: an old answer means nothing.
+            #expect(state.updateStatus(now: Date() + 72 * hour) == .unknown)
+        }
+
+        @Test func newVersionStaysWhenTheNetworkIsGone() async {
+            reset()
+            defer { reset() }
+            let found = update("99.1")
+            state.fetchLatest = { found }
+            await state.checkForUpdates()
+            #expect(state.updateStatus() == .available("99.1"))
+            state.fetchLatest = { throw Updater.CheckError.network }
+            await state.checkForUpdates()
+            #expect(state.updateStatus() == .available("99.1"))
+            state.installingUpdate = true
+            #expect(state.updateStatus() == .installing("99.1"))
+        }
+
+        @Test func checkingIsVisible() async {
+            reset()
+            defer { reset() }
+            var during: UpdateStatus?
+            state.fetchLatest = { during = self.state.updateStatus(); return nil }
+            await state.checkForUpdates()
+            #expect(during == .checking && state.updateStatus() == .latest)
+        }
+
+        @Test func onlyANewVersionCallsForAClick() {
+            let all: [UpdateStatus] = [.unknown, .checking, .latest, .available("3.0"), .installing("3.0"), .failed(.network), .failed(.badResponse)]
+            #expect(all.filter(\.isProminent) == [.available("3.0")])
+            #expect(Set(all.map { $0.text(version: "2.0").ru }).count == all.count)
+            #expect(UpdateStatus.latest.text(version: "2.0") == Phrase("У тебя последняя версия, 2.0", "You’re up to date: 2.0"))
+            #expect(UpdateStatus.available("3.0").text(version: "2.0") == Phrase("Обновить до 3.0", "Update to 3.0"))
+            for error in [Updater.CheckError.network, .badResponse] {
+                #expect(!UpdateStatus.failed(error).text(version: "2.0").ru.contains("последняя"))
+            }
+        }
+
+        /// 2.14.2 has not saved whether its last check went well, so the first launch of a newer version asks.
+        @Test func firstLaunchAfterAnOlderVersion() async {
+            reset()
+            defer { reset() }
+            UserDefaults.standard.set(start, forKey: "lastUpdateCheck")
+            var asked = 0
+            state.fetchLatest = { asked += 1; return nil }
+            await state.checkForUpdatesIfDue(now: start + hour)
+            await state.checkForUpdatesIfDue(now: start + 2 * hour)
+            #expect(asked == 1)
+        }
+
+        /// A release without the file to install is not "up to date".
+        @Test func releaseAnswers() throws {
+            func answer(_ tag: String, _ assets: String) throws -> AvailableUpdate? {
+                try Updater.update(from: Data(#"{"tag_name":"\#(tag)","body":"New","assets":[\#(assets)]}"#.utf8), current: "2.14.2")
+            }
+            let zip = #"{"name":"ScreenShelf.zip","browser_download_url":"https://example.com/a.zip"}"#
+            #expect(try answer("v2.15", zip)?.version == "2.15")
+            #expect(try answer("v2.14.2", zip) == nil && answer("v2.14.2", "") == nil)
+            #expect(throws: Updater.CheckError.badResponse) { try answer("v2.15", "") }
+            #expect(throws: Updater.CheckError.badResponse) { try Updater.update(from: Data("{}".utf8), current: "2.14.2") }
         }
 
         @Test func nextCheckTime() {

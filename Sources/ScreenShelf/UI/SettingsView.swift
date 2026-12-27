@@ -218,23 +218,11 @@ struct SettingsView: View {
             case .updates:
                 Section {
                     LabeledContent(tr("Версия", "Version"), value: state.currentVersion)
+                    UpdateStatusRow()
+                    Toggle(tr("Проверять обновления раз в день", "Check for updates daily"), isOn: $state.checkUpdates)
+                } footer: {
                     if state.isDeveloperBuild {
-                        Text(tr("Сборка разработчика — обновляется кнопкой в меню «Разработка».", "Developer build. Update it from the “Разработка” menu."))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        Toggle(tr("Проверять обновления раз в день", "Check for updates daily"), isOn: $state.checkUpdates)
-                        HStack {
-                            Button(tr("Проверить сейчас", "Check Now")) {
-                                Task { await state.checkForUpdates(manual: true) }
-                            }
-                            if let update = state.availableUpdate {
-                                Button(tr("Установить \(update.version)…", "Install \(update.version)…")) { state.showUpdateWindow() }
-                            }
-                            if let status = state.updateStatus {
-                                Text(status.text).font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
+                        Text(tr("Сборка разработчика: пересобирается в меню «Разработка».", "Developer build. Rebuild it from the Developer menu."))
                     }
                 }
             case .feedback:
@@ -369,4 +357,37 @@ private struct CustomColorButton: View {
         .accessibilityLabel(tr("Свой цвет", "Custom color"))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
+}
+
+/// What is known about updates, and the one thing to do about it.
+private struct UpdateStatusRow: View {
+    @Environment(AppState.self) private var state
+
+    var body: some View {
+        let status = state.updateStatus()
+        LabeledContent {
+            switch status {
+            case let .available(version):
+                Button(tr("Обновить до \(version)", "Update to \(version)")) {
+                    state.isDeveloperBuild ? state.updateApp() : state.showUpdateWindow()
+                }
+                .buttonStyle(.borderedProminent)
+            case .checking, .installing:
+                ProgressView().controlSize(.small)
+            case .latest, .unknown:
+                Button(tr("Проверить сейчас", "Check Now")) { check() }
+            case .failed:
+                Button(tr("Проверить ещё раз", "Check Again")) { check() }
+            }
+        } label: {
+            if case let .available(version) = status {
+                Text(tr("Вышла версия \(version)", "Version \(version) is available"))
+            } else {
+                Text(status.text(version: state.currentVersion).text)
+            }
+            if let error = state.updateInstallError { Text(error.text) }
+        }
+    }
+
+    private func check() { Task { await state.checkForUpdates(manual: true) } }
 }

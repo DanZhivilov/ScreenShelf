@@ -14,7 +14,7 @@ enum Updater {
     static let repo = "DanZhivilov/ScreenShelf"
     static let assetName = "ScreenShelf.zip"
 
-    enum CheckError: Error {
+    enum CheckError: String, Error {
         case network, badResponse
     }
 
@@ -91,14 +91,16 @@ enum Updater {
         } catch {
             throw CheckError.network
         }
-        guard (response as? HTTPURLResponse)?.statusCode == 200,
-              let release = try? JSONDecoder().decode(Release.self, from: data) else {
-            throw CheckError.badResponse
-        }
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw CheckError.badResponse }
+        return try update(from: data, current: currentVersion)
+    }
 
+    static func update(from data: Data, current: String) throws -> AvailableUpdate? {
+        guard let release = try? JSONDecoder().decode(Release.self, from: data) else { throw CheckError.badResponse }
         let version = release.tag_name.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
-        guard isNewer(version, than: currentVersion),
-              let asset = release.assets.first(where: { $0.name == assetName }) else { return nil }
+        guard isNewer(version, than: current) else { return nil }
+        // There is a newer version, but nothing to install yet.
+        guard let asset = release.assets.first(where: { $0.name == assetName }) else { throw CheckError.badResponse }
         return AvailableUpdate(version: version, url: asset.browser_download_url, notes: release.body ?? "")
     }
 

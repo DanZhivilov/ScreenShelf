@@ -435,7 +435,21 @@ final class AppState {
 
     var availableUpdate: AvailableUpdate?
     var installingUpdate = false
-    var updateStatus: Phrase?
+    var checkingUpdate = false
+    /// When GitHub last answered, and what went wrong since then.
+    private var lastGoodCheck: Date?
+    private var checkError: Updater.CheckError?
+
+    func updateStatus(now: Date = Date()) -> UpdateStatus {
+        if installingUpdate { return .installing(availableUpdate?.version ?? "") }
+        if checkingUpdate { return .checking }
+        if let update = availableUpdate { return .available(update.version) }
+        if let checkError { return .failed(checkError) }
+        // With daily checks turned off, an old answer says nothing about today.
+        guard let lastGoodCheck, now.timeIntervalSince(lastGoodCheck) < 2 * Updater.checkInterval else { return .unknown }
+        return .latest
+    }
+
     /// Installation error, shown in the update window.
     var updateInstallError: Phrase?
     var checkUpdates: Bool = UserDefaults.standard.object(forKey: "checkUpdates") as? Bool ?? true {
@@ -452,6 +466,8 @@ final class AppState {
         static let lastCheck = "lastUpdateCheck"
         static let found = "foundUpdate"
         static let installing = "installingUpdateVersion"
+        static let lastGood = "lastGoodUpdateCheck"
+        static let checkError = "updateCheckError"
     }
 
     @ObservationIgnored private var updateScheduler: NSBackgroundActivityScheduler?
@@ -460,9 +476,9 @@ final class AppState {
     func startUpdateChecks() {
         updateScheduler?.invalidate()
         updateScheduler = nil
-        guard !isDeveloperBuild, AppProfile.isReal, checkUpdates else { return }
-
+        guard AppProfile.isReal else { return }
         restoreFoundUpdate()
+        guard checkUpdates else { return }
         if let update = availableUpdate, untilNextUpdateCheck() > 0, shouldRemind(about: update) { showUpdateWindow() }
         reportFailedUpdate()
         Task {
@@ -494,7 +510,9 @@ final class AppState {
     }
 
     private func untilNextUpdateCheck(now: Date = Date()) -> TimeInterval {
-        Updater.untilNextCheck(last: UserDefaults.standard.object(forKey: UpdateKeys.lastCheck) as? Date, now: now)
+        // 2.14.2 and earlier have not saved how the last check ended.
+        guard lastGoodCheck != nil || checkError != nil else { return 0 }
+        return Updater.untilNextCheck(last: UserDefaults.standard.object(forKey: UpdateKeys.lastCheck) as? Date, now: now)
     }
 
     func checkForUpdatesIfDue(now: Date = Date()) async {
@@ -504,6 +522,8 @@ final class AppState {
 
     /// The update found earlier stays in the menu after a relaunch, without asking GitHub again.
     func restoreFoundUpdate(currentVersion: String = Updater.currentVersion) {
+        lastGoodCheck = UserDefaults.standard.object(forKey: UpdateKeys.lastGood) as? Date
+        checkError = UserDefaults.standard.string(forKey: UpdateKeys.checkError).flatMap(Updater.CheckError.init)
         availableUpdate = UserDefaults.standard.data(forKey: UpdateKeys.found)
             .flatMap { try? JSONDecoder().decode(AvailableUpdate.self, from: $0) }
             .flatMap { Updater.isNewer($0.version, than: currentVersion) ? $0 : nil }
@@ -512,42 +532,35 @@ final class AppState {
     /// Tests answer instead of GitHub.
     @ObservationIgnored var fetchLatest: () async throws -> AvailableUpdate? = { try await Updater.checkLatest() }
 
-    /// manual: the user clicked "Check". alertIfNone: answer with an alert (from the menu)
-    /// instead of a status line (in Settings).
+    /// manual: the user clicked "Check". alertIfNone: answer with an alert, because the menu is closed by then.
     func checkForUpdates(manual: Bool = false, alertIfNone: Bool = false, now: Date = Date()) async {
-        if manual { updateStatus = Phrase("Проверяю…", "Checking…") }
-        do {
-            let update = try await fetchLatest()
-            UserDefaults.standard.set(now, forKey: UpdateKeys.lastCheck)
-            UserDefaults.standard.set(try? JSONEncoder().encode(update), forKey: UpdateKeys.found)
+        guard !checkingUpdate else { return }
+        checkingUpdate = true
+        let answer: Result<AvailableUpdate?, Error>
+        do { answer = .success(try await fetchLatest()) } catch { answer = .failure(error) }
+        checkingUpdate = false
+        let defaults = UserDefaults.standard
+        switch answer {
+        case let .success(update):
+            defaults.set(now, forKey: UpdateKeys.lastCheck)
+            defaults.set(now, forKey: UpdateKeys.lastGood)
+            defaults.removeObject(forKey: UpdateKeys.checkError)
+            defaults.set(try? JSONEncoder().encode(update), forKey: UpdateKeys.found)
+            lastGoodCheck = now
+            checkError = nil
             availableUpdate = update
-            if manual {
-                updateStatus = update == nil ? Phrase("У тебя последняя версия", "You’re up to date") : nil
-                if update != nil {
-                    showUpdateWindow()
-                } else if alertIfNone {
-                    showUpdateAlert(
-                        tr("У тебя последняя версия", "You’re up to date"),
-                        tr("ScreenShelf \(currentVersion) — самая свежая.", "ScreenShelf \(currentVersion) is the latest version.")
-                    )
-                }
-            } else if let update, shouldRemind(about: update) {
-                showUpdateWindow()
-            }
-        } catch {
+            if let update, manual || shouldRemind(about: update) { showUpdateWindow() }
+        case let .failure(error):
             DebugLog.write("update check failed: \(error)")
+            let error = error as? Updater.CheckError ?? .network
             // Without a connection nothing was asked, so the check of the day is still ahead.
-            if case Updater.CheckError.badResponse = error { UserDefaults.standard.set(now, forKey: UpdateKeys.lastCheck) }
-            if manual {
-                updateStatus = Phrase("Не получилось проверить — нет интернета?", "Couldn’t check — are you offline?")
-                if alertIfNone {
-                    showUpdateAlert(
-                        tr("Не получилось проверить обновления", "Couldn’t check for updates"),
-                        tr("Проверь интернет и попробуй ещё раз.", "Check your connection and try again.")
-                    )
-                }
-            }
+            if error == .badResponse { defaults.set(now, forKey: UpdateKeys.lastCheck) }
+            defaults.set(error.rawValue, forKey: UpdateKeys.checkError)
+            checkError = error
         }
+        guard alertIfNone, availableUpdate == nil else { return }
+        showUpdateAlert(updateStatus(now: now).text(version: currentVersion).text,
+                        checkError == nil ? "" : tr("Проверь интернет и попробуй ещё раз.", "Check your connection and try again."))
     }
 
     /// Show the window on our own only if the user hasn't skipped this version or asked to be reminded later.
@@ -560,7 +573,8 @@ final class AppState {
 
     /// The "ScreenShelf X is available" window: release notes and buttons.
     func showUpdateWindow() {
-        guard availableUpdate != nil else { return }
+        // A developer build is rebuilt from the project, see the Developer menu.
+        guard availableUpdate != nil, !isDeveloperBuild else { return }
         if !installingUpdate { updateInstallError = nil }
         WindowManager.shared.show(
             id: "update",
@@ -592,9 +606,8 @@ final class AppState {
     }
 
     func installUpdate() {
-        guard let update = availableUpdate, !installingUpdate else { return }
+        guard let update = availableUpdate, !installingUpdate, !isDeveloperBuild else { return }
         installingUpdate = true
-        updateStatus = nil
         updateInstallError = nil
         DebugLog.write("update \(update.version): installing")
         Task {
@@ -619,10 +632,8 @@ final class AppState {
                 DebugLog.write("update \(update.version) failed: \(error)")
                 UserDefaults.standard.removeObject(forKey: UpdateKeys.installing)
                 installingUpdate = false
-                let message = (error as? PhraseError)?.phrase
+                updateInstallError = (error as? PhraseError)?.phrase
                     ?? Phrase("Не удалось обновиться — попробуй позже.", "Couldn’t update. Try again later.")
-                updateInstallError = message
-                updateStatus = message
             }
         }
     }
@@ -645,7 +656,6 @@ final class AppState {
     private func showUpdateError(_ error: Updater.UpdateError) {
         if AppProfile.hasInterface { showUpdateWindow() }
         updateInstallError = error.phrase
-        updateStatus = error.phrase
     }
 
     private func showUpdateAlert(_ title: String, _ text: String) {
