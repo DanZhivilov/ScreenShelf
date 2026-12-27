@@ -47,7 +47,8 @@ enum Patterns {
 
     /// Tokens go before numbers: a number may be a part of a token.
     private static func scrub(_ text: String, _ first: [NSRegularExpression]) -> String {
-        let withoutTokens = first.reduce(removing(keys(in: text), from: text)) { removing($1, from: $0) }
+        let withoutKeys = removing(keys(in: text), from: removing(PrivateNumbers.ibans(in: text), from: text))
+        let withoutTokens = first.reduce(withoutKeys) { removing($1, from: $0) }
         return removing(digitRun, from: removing(PrivateNumbers.ranges(in: withoutTokens), from: withoutTokens))
     }
 
