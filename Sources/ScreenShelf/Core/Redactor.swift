@@ -77,41 +77,43 @@ enum Redactor {
             throw error
         }
 
-        var rects: [CGRect] = []
-        for observation in request.results ?? [] {
-            guard let candidate = observation.topCandidates(1).first else { continue }
-            let text = candidate.string
-            let whole = NSRange(text.startIndex..., in: text)
-            for regex in Patterns.sensitive {
-                for match in regex.matches(in: text, range: whole) {
-                    guard let range = Range(match.range, in: text),
-                          let box = try? candidate.boundingBox(for: range)?.boundingBox
-                    else { continue }
-                    // Vision: frame fractions, Y axis up → pixels, Y axis down.
-                    let rect = CGRect(
-                        x: box.minX * pixelSize.width,
-                        y: (1 - box.maxY) * pixelSize.height,
-                        width: box.width * pixelSize.width,
-                        height: box.height * pixelSize.height
-                    )
-                    let pad = max(2, rect.height * 0.25)
-                    rects.append(rect.insetBy(dx: -pad, dy: -pad))
-                }
+        let pieces = (request.results ?? []).compactMap { observation -> TextPiece? in
+            guard let candidate = observation.topCandidates(1).first else { return nil }
+            let line = pixels(observation.boundingBox, of: pixelSize)
+            return TextPiece(text: candidate.string, box: line) { range in
+                // If the exact place is unknown, the whole line is hidden: skipping it would leave the number visible.
+                (try? candidate.boundingBox(for: range)?.boundingBox).map { pixels($0, of: pixelSize) } ?? line
             }
+        }
+        let rects = places(in: pieces).map { rect in
+            let pad = max(2, rect.height * 0.25)
+            return rect.insetBy(dx: -pad, dy: -pad)
         }
         // Nothing can be hidden outside of the picture.
         return merged(rects.map { $0.intersection(CGRect(origin: .zero, size: pixelSize)) }.filter { !$0.isEmpty })
+    }
+
+    /// Vision: frame fractions, Y axis up → pixels, Y axis down.
+    private static func pixels(_ box: CGRect, of size: CGSize) -> CGRect {
+        CGRect(x: box.minX * size.width, y: (1 - box.maxY) * size.height, width: box.width * size.width, height: box.height * size.height)
+    }
+
+    /// Private data in recognized text.
+    static func places(in pieces: [TextPiece]) -> [CGRect] {
+        pieces.flatMap { piece in
+            Patterns.sensitive.flatMap { $0.matches(in: piece.text, range: NSRange(piece.text.startIndex..., in: piece.text)) }
+                .compactMap { Range($0.range, in: piece.text).map(piece.place) }
+        } + SplitNumbers.places(in: pieces)
     }
 
     /// Merges overlapping areas (an amount and a number on one line).
     static func merged(_ rects: [CGRect]) -> [CGRect] {
         var result: [CGRect] = []
         for rect in rects {
-            if let index = result.firstIndex(where: { $0.intersects(rect) }) {
-                result[index] = result[index].union(rect)
-            } else {
-                result.append(rect)
-            }
+            var area = rect
+            // The merged area may reach others.
+            while let index = result.firstIndex(where: { $0.intersects(area) }) { area = area.union(result.remove(at: index)) }
+            result.append(area)
         }
         return result
     }
