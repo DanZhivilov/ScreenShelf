@@ -361,6 +361,7 @@ final class AppState {
         static let remindAfter = "updateRemindAfter"
         static let lastCheck = "lastUpdateCheck"
         static let found = "foundUpdate"
+        static let installing = "installingUpdateVersion"
     }
 
     @ObservationIgnored private var updateScheduler: NSBackgroundActivityScheduler?
@@ -373,6 +374,7 @@ final class AppState {
 
         restoreFoundUpdate()
         if let update = availableUpdate, untilNextUpdateCheck() > 0, shouldRemind(about: update) { showUpdateWindow() }
+        reportFailedUpdate()
         Task {
             await checkForUpdatesIfDue()
             scheduleUpdateCheck()
@@ -518,11 +520,14 @@ final class AppState {
                     installingUpdate = false
                     return
                 }
-                try Updater.startSwap(ready)
+                UserDefaults.standard.set(update.version, forKey: UpdateKeys.installing)
+                // This app is gone when the update goes well. If it is still here, it could not quit.
+                try Updater.startSwap(ready) { _ in Task { @MainActor in AppState.shared.updateCancelled() } }
                 DebugLog.write("update \(update.version): handed off, quitting")
                 NSApplication.shared.terminate(nil)
             } catch {
                 DebugLog.write("update \(update.version) failed: \(error)")
+                UserDefaults.standard.removeObject(forKey: UpdateKeys.installing)
                 installingUpdate = false
                 let message = (error as? PhraseError)?.phrase
                     ?? Phrase("Не удалось обновиться — попробуй позже.", "Couldn’t update. Try again later.")
@@ -530,6 +535,27 @@ final class AppState {
                 updateStatus = message
             }
         }
+    }
+
+    /// ScreenShelf didn't quit in time, so nothing was replaced.
+    func updateCancelled() {
+        DebugLog.write("update cancelled: the app is still running")
+        UserDefaults.standard.removeObject(forKey: UpdateKeys.installing)
+        installingUpdate = false
+        showUpdateError(.notClosed)
+    }
+
+    /// At launch: the app quit for an update, but this is the old version again.
+    func reportFailedUpdate(currentVersion: String = Updater.currentVersion) {
+        guard let version = UserDefaults.standard.string(forKey: UpdateKeys.installing) else { return }
+        UserDefaults.standard.removeObject(forKey: UpdateKeys.installing)
+        if Updater.isNewer(version, than: currentVersion) { showUpdateError(.notInstalled) }
+    }
+
+    private func showUpdateError(_ error: Updater.UpdateError) {
+        if AppProfile.hasInterface { showUpdateWindow() }
+        updateInstallError = error.phrase
+        updateStatus = error.phrase
     }
 
     private func showUpdateAlert(_ title: String, _ text: String) {

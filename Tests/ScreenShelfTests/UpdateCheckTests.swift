@@ -12,11 +12,13 @@ extension SharedStateTests {
 
         /// Forgets everything the checks have saved.
         private func reset() {
-            for key in ["lastUpdateCheck", "foundUpdate", "skippedUpdateVersion", "updateRemindAfter"] {
+            for key in ["lastUpdateCheck", "foundUpdate", "skippedUpdateVersion", "updateRemindAfter", "installingUpdateVersion"] {
                 UserDefaults.standard.removeObject(forKey: key)
             }
             state.availableUpdate = nil
             state.updateStatus = nil
+            state.updateInstallError = nil
+            state.installingUpdate = false
             state.fetchLatest = { nil }
         }
 
@@ -24,6 +26,32 @@ extension SharedStateTests {
         private func update(_ version: String) -> AvailableUpdate {
             UserDefaults.standard.set(version, forKey: "skippedUpdateVersion")
             return AvailableUpdate(version: version, url: URL(fileURLWithPath: "/nowhere.zip"), notes: "Notes")
+        }
+
+        /// The app is open again, but the version is the old one.
+        @Test func failedUpdateIsReportedOnce() {
+            reset()
+            defer { reset() }
+            state.reportFailedUpdate(currentVersion: "2.0")
+            #expect(state.updateInstallError == nil)
+            UserDefaults.standard.set("2.1", forKey: "installingUpdateVersion")
+            state.reportFailedUpdate(currentVersion: "2.0")
+            #expect(state.updateInstallError?.en.contains("wasn’t installed") == true)
+            state.updateInstallError = nil
+            state.reportFailedUpdate(currentVersion: "2.0")
+            #expect(state.updateInstallError == nil)
+            // It went well.
+            UserDefaults.standard.set("2.1", forKey: "installingUpdateVersion")
+            state.reportFailedUpdate(currentVersion: "2.1")
+            #expect(state.updateInstallError == nil)
+        }
+
+        @Test func cancelledUpdateSaysSo() {
+            reset()
+            defer { reset() }
+            state.installingUpdate = true
+            state.updateCancelled()
+            #expect(!state.installingUpdate && state.updateInstallError?.en.contains("didn’t quit") == true)
         }
 
         @Test func onceADayWhateverTheNumberOfLaunches() async {

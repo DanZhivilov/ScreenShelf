@@ -132,10 +132,157 @@ import Testing
         #expect(try fm.contentsOfDirectory(atPath: folder.path) == ["ScreenShelf.app"])
     }
 
+    private func withFolder(_ body: (URL) async throws -> Void) async throws {
+        let folder = fm.temporaryDirectory.appendingPathComponent("updater-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: folder) }
+        try await body(folder)
+    }
+
+    private func prepared(in folder: URL) throws -> Updater.Prepared {
+        let current = folder.appendingPathComponent("ScreenShelf.app"), work = folder.appendingPathComponent("work")
+        let new = work.appendingPathComponent("ScreenShelf.app")
+        try makeApp(current, version: "1.0")
+        try makeApp(new, version: "2.0")
+        return Updater.Prepared(staged: try Updater.stage(new, nextTo: current), currentApp: current, work: work)
+    }
+
+    /// The old version hangs on quit: its files must not change under it.
+    @Test func appThatDoesNotQuitIsNotReplaced() async throws {
+        try await withFolder { folder in
+            let ready = try prepared(in: folder), opened = folder.appendingPathComponent("opened")
+            let app = Process()
+            app.executableURL = URL(fileURLWithPath: "/bin/sleep")
+            app.arguments = ["60"]
+            try app.run()
+            defer { app.terminate() }
+            let status = await withCheckedContinuation { done in
+                _ = try? Updater.startSwap(ready, after: app.processIdentifier, open: "/usr/bin/touch", wait: 0.5) { done.resume(returning: $0) }
+            }
+            #expect(status == .notClosed)
+            #expect(app.isRunning && version(ready.currentApp) == "1.0" && isIntact(ready.currentApp))
+            #expect(!fm.fileExists(atPath: opened.path))
+            #expect(try fm.contentsOfDirectory(atPath: folder.path) == ["ScreenShelf.app"], "nothing is left of the update")
+        }
+    }
+
+    /// It quits a little later than asked.
+    @Test func waitsForTheAppToQuit() async throws {
+        try await withFolder { folder in
+            let ready = try prepared(in: folder), app = Process()
+            app.executableURL = URL(fileURLWithPath: "/bin/sleep")
+            app.arguments = ["1"]
+            try app.run()
+            let status = await withCheckedContinuation { done in
+                _ = try? Updater.startSwap(ready, after: app.processIdentifier, open: "/usr/bin/true") { done.resume(returning: $0) }
+            }
+            #expect(status == .installed && !app.isRunning && version(ready.currentApp) == "2.0")
+        }
+    }
+
+    /// The second step of the swap fails when the old version is already moved away.
+    @Test func failureInTheMiddleOfTheSwap() async throws {
+        try await withFolder { folder in
+            let ready = try prepared(in: folder)
+            // The new copy can't be renamed: it is locked, as in Finder → Get Info.
+            try fm.setAttributes([.immutable: true], ofItemAtPath: ready.staged.path)
+            defer { try? fm.setAttributes([.immutable: false], ofItemAtPath: ready.staged.path) }
+            let status = await withCheckedContinuation { done in
+                _ = try? Updater.startSwap(ready, after: 999_999_999, open: "/usr/bin/true") { done.resume(returning: $0) }
+            }
+            #expect(status == .failed)
+            #expect(version(ready.currentApp) == "1.0" && isIntact(ready.currentApp))
+            #expect(!fm.fileExists(atPath: ready.currentApp.path + ".old"))
+        }
+    }
+
+    /// Something is in the way of the old version, and it can't be removed.
+    @Test func oldFolderInTheWay() async throws {
+        try await withFolder { folder in
+            let ready = try prepared(in: folder), old = URL(fileURLWithPath: ready.currentApp.path + ".old")
+            try fm.createDirectory(at: old, withIntermediateDirectories: true)
+            try fm.setAttributes([.immutable: true], ofItemAtPath: old.path)
+            defer { try? fm.setAttributes([.immutable: false], ofItemAtPath: old.path) }
+            let status = await withCheckedContinuation { done in
+                _ = try? Updater.startSwap(ready, after: 999_999_999, open: "/usr/bin/true") { done.resume(returning: $0) }
+            }
+            #expect(status == .failed && version(ready.currentApp) == "1.0" && isIntact(ready.currentApp))
+        }
+    }
+
+    // MARK: Download
+
+    /// Answers instead of GitHub.
+    final class Server: URLProtocol {
+        nonisolated(unsafe) static var answer: (status: Int, data: Data, breaks: Bool) = (200, Data(), false)
+        override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "update.test" }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override func startLoading() {
+            let (status, data, breaks) = Self.answer
+            let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1",
+                                           headerFields: ["Content-Length": "\(data.count * (breaks ? 2 : 1))"])!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            if breaks { client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost)) } else { client?.urlProtocolDidFinishLoading(self) }
+        }
+        override func stopLoading() {}
+    }
+
+    @Test func brokenDownloads() async throws {
+        URLProtocol.registerClass(Server.self)
+        defer { URLProtocol.unregisterClass(Server.self) }
+        try await withFolder { folder in
+            let apps = folder.appendingPathComponent("Apps"), current = apps.appendingPathComponent("ScreenShelf.app")
+            let new = folder.appendingPathComponent("ScreenShelf.app"), zip = folder.appendingPathComponent("a.zip")
+            try makeApp(current, version: "1.0")
+            try makeApp(new, version: "9999.0")
+            try run("/usr/bin/ditto", ["-c", "-k", "--keepParent", new.path, zip.path])
+            let good = try Data(contentsOf: zip)
+            var changed = good
+            // In the middle of the archive: it unpacks with an error or into a damaged app.
+            changed.replaceSubrange(good.count / 2..<good.count / 2 + 64, with: Data(repeating: 0, count: 64))
+            let update = AvailableUpdate(version: "9999.0", url: URL(string: "https://update.test/ScreenShelf.zip")!, notes: "")
+            func leftovers() throws -> [String] {
+                try fm.contentsOfDirectory(atPath: fm.temporaryDirectory.path).filter { $0.hasPrefix("ScreenShelfUpdate-") }
+            }
+            let before = try leftovers()
+            for (answer, expected) in [
+                ((200, good.prefix(good.count / 2), true), [Updater.UpdateError.download]), ((404, Data(), false), [.download]),
+                ((200, Data("<html>".utf8), false), [.unpack]), ((200, good.prefix(good.count / 2), false), [.unpack, .noApp, .badSignature]),
+                ((200, changed, false), [.unpack, .badSignature]),
+            ] as [((Int, Data, Bool), [Updater.UpdateError])] {
+                Server.answer = (answer.0, answer.1, answer.2)
+                let error = await #expect(throws: Updater.UpdateError.self) { try await Updater.prepare(update, currentApp: current) }
+                #expect(error.map(expected.contains) == true, "\(String(describing: error)), expected \(expected)")
+                #expect(try fm.contentsOfDirectory(atPath: apps.path) == ["ScreenShelf.app"])
+                #expect(version(current) == "1.0" && isIntact(current))
+                #expect(try leftovers() == before)
+            }
+            Server.answer = (200, good, false)
+            let ready = try await Updater.prepare(update, currentApp: current)
+            #expect(version(ready.staged) == "9999.0")
+            Updater.discard(ready)
+            #expect(try fm.contentsOfDirectory(atPath: apps.path) == ["ScreenShelf.app"])
+        }
+    }
+
     // MARK: install.sh
 
+    @Test func installerDoesNotReplaceARunningApp() throws {
+        let folder = fm.temporaryDirectory.appendingPathComponent("updater-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: folder) }
+        let place = folder.appendingPathComponent("Apps"), new = folder.appendingPathComponent("ScreenShelf.app")
+        let current = place.appendingPathComponent("ScreenShelf.app")
+        try makeApp(current, version: "1.0")
+        try makeApp(new, version: "2.0")
+        let error = #expect(throws: Failed.self) { try install(new, to: place, work: folder, isRunning: true) }
+        #expect(error?.text.contains("still running") == true && error?.text.contains("OPENED") == false)
+        #expect(version(current) == "1.0" && isIntact(current))
+        #expect(try fm.contentsOfDirectory(atPath: place.path) == ["ScreenShelf.app"])
+    }
+
     /// Runs the installer with a local archive. It installs to the given folder, and stops or opens nothing.
-    private func install(_ app: URL, to applications: URL, work: URL) throws -> String {
+    private func install(_ app: URL, to applications: URL, work: URL, isRunning: Bool = false) throws -> String {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let script = try String(contentsOf: root.appendingPathComponent("install.sh"), encoding: .utf8)
             .replacingOccurrences(of: "$HOME/Applications", with: "/Applications")
@@ -147,7 +294,7 @@ import Testing
         try run("/usr/bin/ditto", ["-c", "-k", "--keepParent", app.path, work.appendingPathComponent("a.zip").path])
         try fm.createDirectory(at: bin, withIntermediateDirectories: true)
         let stubs = [
-            "curl": "cp '\(work.path)/a.zip' \"${@: -1}\"", "pkill": ":", "open": "echo OPENED",
+            "curl": "cp '\(work.path)/a.zip' \"${@: -1}\"", "pkill": ":", "pgrep": isRunning ? ":" : "exit 1", "sleep": ":", "open": "echo OPENED",
             "sysctl": "echo 1", "sw_vers": "echo 26.0",
             // The test app has another certificate. Everything else is checked for real.
             "codesign": "exec /usr/bin/codesign --verify --deep --strict \"${@: -1}\"",

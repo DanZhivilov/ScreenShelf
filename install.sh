@@ -73,6 +73,12 @@ main() {
         fail "Couldn't copy ScreenShelf to $dest_dir. Nothing was installed."
     fi
     pkill -x ScreenShelf 2>/dev/null || true
+    # The files of a running app must not change.
+    for _ in $(seq 100); do pgrep -x ScreenShelf >/dev/null || break; sleep 0.1; done
+    if pgrep -x ScreenShelf >/dev/null; then
+        rm -rf "$dest.new"
+        fail "ScreenShelf is still running, so nothing was installed. Quit it and try again."
+    fi
     [ ! -e "$dest" ] || mv "$dest" "$dest.old"
     if ! mv "$dest.new" "$dest"; then
         [ ! -e "$dest.old" ] || mv "$dest.old" "$dest"

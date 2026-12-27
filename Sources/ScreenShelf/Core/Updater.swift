@@ -19,7 +19,7 @@ enum Updater {
     }
 
     enum UpdateError: PhraseError {
-        case translocated, notWritable, download, noSpace, unpack, noApp, wrongApp, badSignature, copy
+        case translocated, notWritable, download, noSpace, unpack, noApp, wrongApp, badSignature, copy, notClosed, notInstalled
 
         var phrase: Phrase {
             switch self {
@@ -33,6 +33,10 @@ enum Updater {
                                          "There isn’t enough disk space for the update. Free up some space and try again.")
             case .copy: return Phrase("Не удалось записать новую версию. Попробуй ещё раз.",
                                       "Couldn’t write the new version. Try again.")
+            case .notClosed: return Phrase("ScreenShelf не закрылся, поэтому обновление отменено. Прежняя версия на месте.",
+                                           "ScreenShelf didn’t quit, so the update was cancelled. The previous version is still here.")
+            case .notInstalled: return Phrase("В прошлый раз обновление не установилось, работает прежняя версия. Попробуй ещё раз.",
+                                              "The last update wasn’t installed, and this is the previous version. Try again.")
             case .unpack: return Phrase("Архив обновления повреждён. Попробуй ещё раз позже.",
                                         "The update archive is damaged. Try again later.")
             case .noApp: return Phrase("В архиве обновления нет приложения.",
@@ -117,9 +121,8 @@ enum Updater {
     }
 
     /// Downloads the new version, verifies it and puts it next to the current one. Nothing is replaced yet.
-    static func prepare(_ update: AvailableUpdate) async throws -> Prepared {
+    static func prepare(_ update: AvailableUpdate, currentApp: URL = Bundle.main.bundleURL) async throws -> Prepared {
         let fm = FileManager.default
-        let currentApp = Bundle.main.bundleURL
 
         // Running straight from Downloads (macOS uses a hidden copy): there is nothing to replace.
         guard !currentApp.path.contains("/AppTranslocation/") else { throw UpdateError.translocated }
@@ -150,12 +153,12 @@ enum Updater {
 
             // Is this really ScreenShelf, and really newer?
             guard let info = Bundle(url: newApp)?.infoDictionary,
-                  info["CFBundleIdentifier"] as? String == Bundle.main.bundleIdentifier,
+                  info["CFBundleIdentifier"] as? String == Bundle(url: currentApp)?.bundleIdentifier,
                   let newVersion = info["CFBundleShortVersionString"] as? String,
                   isNewer(newVersion, than: currentVersion) else { throw UpdateError.wrongApp }
 
             // Is it signed with the same certificate as the current version?
-            guard signatureIsTrusted(newApp) else { throw UpdateError.badSignature }
+            guard signatureIsTrusted(newApp, like: currentApp) else { throw UpdateError.badSignature }
 
             return Prepared(staged: try stage(newApp, nextTo: currentApp), currentApp: currentApp, work: work)
         } catch {
@@ -170,33 +173,54 @@ enum Updater {
         try? FileManager.default.removeItem(at: prepared.work)
     }
 
+    enum SwapResult: Int32 {
+        case installed = 0
+        /// The old version still runs, and nothing has changed.
+        case notClosed = 3
+        /// The old version is back in its place.
+        case failed = 4
+    }
+
     /// Hands the swap to a small script that waits for the app to quit, renames the two versions and opens
     /// the new one. The old version is removed only once the new one is in place, and comes back if anything goes wrong.
-    /// After a successful return the app must quit.
+    /// If the app doesn't quit in time, the update is cancelled: files of a running app must not change.
+    /// After a successful return the app must quit. If it still runs when the script ends, finished tells why.
     @discardableResult
     static func startSwap(_ prepared: Prepared, after pid: Int32 = ProcessInfo.processInfo.processIdentifier,
-                          open: String = "/usr/bin/open") throws -> Process {
+                          open: String = "/usr/bin/open", wait: TimeInterval = 20,
+                          finished: (@Sendable (SwapResult) -> Void)? = nil) throws -> Process {
         let script = """
-        new="$0"; dst="$1"; work="$2"; pid="$3"; open="$4"
+        new="$0"; dst="$1"; work="$2"; pid="$3"; open="$4"; tries="$5"
         i=0
-        while /bin/kill -0 "$pid" 2>/dev/null && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+        while /bin/kill -0 "$pid" 2>/dev/null; do
+            if [ "$i" -ge "$tries" ]; then rm -rf "$new" "$work"; exit 3; fi
+            sleep 0.1; i=$((i + 1))
+        done
+        # Nothing may stop the script between the two renames.
+        trap '' HUP INT TERM
+        result=0
         rm -rf "$dst.old"
-        if [ -x "$new/Contents/MacOS/ScreenShelf" ] && mv "$dst" "$dst.old" && mv "$new" "$dst"; then
+        if [ -x "$new/Contents/MacOS/ScreenShelf" ] && [ ! -e "$dst.old" ] && mv "$dst" "$dst.old" && mv "$new" "$dst"; then
             rm -rf "$dst.old"
         else
             [ -d "$dst" ] || mv "$dst.old" "$dst"
             rm -rf "$new"
+            result=4
         fi
         /usr/bin/xattr -dr com.apple.quarantine "$dst" 2>/dev/null
         "$open" "$dst"
         rm -rf "$work"
+        exit "$result"
         """
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
         process.arguments = [
             "-c", script,
-            prepared.staged.path, prepared.currentApp.path, prepared.work.path, String(pid), open
+            prepared.staged.path, prepared.currentApp.path, prepared.work.path, String(pid), open, String(Int(wait * 10))
         ]
+        if let finished {
+            process.terminationHandler = { finished(SwapResult(rawValue: $0.terminationStatus) ?? .failed) }
+        }
         do {
             try process.run()
         } catch {
