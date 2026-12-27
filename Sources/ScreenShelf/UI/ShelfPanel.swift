@@ -29,6 +29,12 @@ final class ShelfPanel: NSPanel {
     // Needed for the rename field.
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    /// Another app or window: the name is ready, and the shelf doesn't wait for the field any more.
+    override func resignKey() {
+        super.resignKey()
+        AppState.shared.shelf.commitRename()
+    }
 }
 
 /// Short toast at the bottom of the shelf: "Text copied", "Moved to Trash" with Undo.
@@ -67,9 +73,30 @@ final class ShelfController {
             }
         }
     }
-    var renamingID: UUID? {
+    private(set) var renamingID: UUID? {
         didSet { renamingID == nil ? scheduleHide() : cancelHide() }
     }
+    @ObservationIgnored private var oldName = ""
+
+    func beginRename(_ item: HistoryItem) {
+        guard renamingID != item.id else { return }
+        commitRename()
+        // Saving the previous name doesn't change this one.
+        oldName = item.baseName
+        draft = oldName
+        renamingID = item.id
+    }
+
+    /// Return, a click elsewhere, another app or the end of the shelf. A name that nobody has changed stays as it is.
+    func commitRename() {
+        guard let id = renamingID else { return }
+        renamingID = nil
+        guard draft != oldName, let item = AppState.shared.history.first(where: { $0.id == id }) else { return }
+        AppState.shared.rename(item, to: draft)
+    }
+
+    /// Esc.
+    func cancelRename() { renamingID = nil }
 
     /// Card state is stored here instead of @State
     /// (the @State macro isn't available without full Xcode).
@@ -94,7 +121,9 @@ final class ShelfController {
     }
     var query = ""
     /// Files are being dragged over the shelf, so highlight the edge.
-    var dropTargeted = false
+    var dropTargeted = false {
+        didSet { dropTargeted ? cancelHide() : scheduleHide() }
+    }
 
     func beginSearch() {
         searching = true
@@ -322,10 +351,10 @@ final class ShelfController {
 
     func hide() {
         guard let current = panel else { return }
+        commitRename()
         panel = nil
         currentTarget = nil
         cancelHide()
-        renamingID = nil
         hoveringID = nil
         toastTask?.cancel()
         toast = nil
@@ -418,10 +447,15 @@ final class ShelfController {
         })
     }
 
-    private func scheduleHide() {
+    /// Tests have no window.
+    @ObservationIgnored var countsWithoutWindow = false
+    var isAboutToHide: Bool { hideTask != nil }
+
+    /// Starts the countdown if nothing keeps the shelf on the screen.
+    func scheduleHide() {
         cancelHide()
-        guard panel != nil, !pinned, !hovering, !holdOpen, renamingID == nil, selection.isEmpty, toast == nil, !searching,
-              AppState.shared.pending.isEmpty else { return }
+        guard panel != nil || countsWithoutWindow, !pinned, !hovering, !holdOpen, !dropTargeted, renamingID == nil,
+              selection.isEmpty, toast == nil, !searching, AppState.shared.pending.isEmpty else { return }
         let seconds = AppState.shared.autoHideSeconds
         hideTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
@@ -430,7 +464,7 @@ final class ShelfController {
         }
     }
 
-    private func cancelHide() {
+    func cancelHide() {
         hideTask?.cancel()
         hideTask = nil
     }

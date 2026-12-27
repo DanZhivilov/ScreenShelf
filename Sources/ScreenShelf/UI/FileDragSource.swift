@@ -64,6 +64,15 @@ final class DragSourceView: NSView, NSDraggingSource {
         didDrag = false
     }
 
+    // The mouse leaves the shelf, but the file is still on its way.
+    func draggingSession(_ session: NSDraggingSession, willBeginAt screenPoint: NSPoint) {
+        AppState.shared.shelf.hold("drag")
+    }
+
+    func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        AppState.shared.shelf.release("drag")
+    }
+
     func draggingSession(_ session: NSDraggingSession,
                          sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
         // Copy instead of move: the screenshot stays in its folder.

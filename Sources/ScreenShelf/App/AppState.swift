@@ -191,7 +191,10 @@ final class AppState {
         didSet { UserDefaults.standard.set(beautyStyle.rawValue, forKey: "beautyStyle") }
     }
     /// Screenshots still being processed (shown on the shelf immediately).
-    var pending: [HistoryItem] = []
+    var pending: [HistoryItem] = [] {
+        // The last one may also go away without a card: deleted while it was being named.
+        didSet { pending.isEmpty ? shelf.scheduleHide() : shelf.cancelHide() }
+    }
 
     static let shelfLimit = 20
     /// Items in progress first, then pinned ones, then the rest by date.
@@ -887,7 +890,7 @@ final class AppState {
         shelf.relayoutSoon()
     }
 
-    private func handle(_ job: Job) async {
+    func handle(_ job: Job) async {
         let result = await Processor.process(job)
         pending.removeAll { $0.id == job.placeholderID }
         guard var item = result else {

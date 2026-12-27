@@ -58,8 +58,11 @@ struct ShelfCard: View {
                         .textFieldStyle(.plain)
                         .font(.system(size: 13, weight: .medium))
                         .focused($fieldFocused)
-                        .onSubmit(commitRename)
-                        .onExitCommand { shelf.renamingID = nil }
+                        .onSubmit { shelf.commitRename() }
+                        .onExitCommand { shelf.cancelRename() }
+                        .onChange(of: fieldFocused) { _, focused in
+                            if !focused, renaming { shelf.commitRename() }
+                        }
                 } else if processing {
                     HStack(spacing: 6) {
                         ProgressView().controlSize(.mini)
@@ -106,10 +109,10 @@ struct ShelfCard: View {
                         urls: { state.dragURLs(for: item) },
                         onClick: { clicks in
                             if clicks >= 2 {
-                                shelf.renamingID = nil
+                                shelf.cancelRename()
                                 state.open(item)
                             } else {
-                                shelf.renamingID = item.id
+                                shelf.beginRename(item)
                             }
                         }
                     )
@@ -142,7 +145,7 @@ struct ShelfCard: View {
             if selectable {
                 Button(selected ? tr("Снять выделение", "Deselect") : tr("Выделить", "Select")) { shelf.toggleSelection(item.id) }
                 Button(tr("Копировать", "Copy")) { copy() }
-                Button(tr("Переименовать", "Rename")) { shelf.renamingID = item.id }
+                Button(tr("Переименовать", "Rename")) { shelf.beginRename(item) }
                 if item.isEditable {
                     Button(tr("Редактировать", "Edit")) { state.openEditor(item) }
                 }
@@ -162,7 +165,6 @@ struct ShelfCard: View {
         }
         .onChange(of: renaming) { _, isRenaming in
             if isRenaming {
-                shelf.draft = item.baseName
                 shelf.makeKey()
                 fieldFocused = true
             }
@@ -222,7 +224,7 @@ struct ShelfCard: View {
     private var menuItems: some View {
         if selectable {
             Button(tr("Открыть", "Open")) { state.open(item) }
-            Button(tr("Переименовать", "Rename")) { shelf.renamingID = item.id }
+            Button(tr("Переименовать", "Rename")) { shelf.beginRename(item) }
             Button(tr("Показать в Finder", "Show in Finder")) { state.reveal(item) }
             Button(item.isPinned ? tr("Открепить", "Unpin") : tr("Закрепить наверху", "Pin to Top")) { state.togglePin(item) }
             if item.isVideo {
@@ -301,10 +303,5 @@ struct ShelfCard: View {
     private func copy() {
         state.copy(item)
         shelf.showToast(Phrase("Скопировано", "Copied"), symbol: "doc.on.doc")
-    }
-
-    private func commitRename() {
-        state.rename(item, to: shelf.draft)
-        shelf.renamingID = nil
     }
 }
