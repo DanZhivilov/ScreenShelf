@@ -83,27 +83,43 @@ enum EditorRenderer {
         return rect
     }
 
+    /// Radius of a blur or size of a mosaic cell, in pixels.
+    private static func grain(of size: CGSize, kind: BlurKind, strength: Double, unit: CGFloat) -> CGFloat {
+        let amount = CGFloat(min(max(strength, 0), 1))
+        // At maximum strength a blur is a smooth color patch, the text can't be guessed.
+        let minimum = unit * (kind == .blur ? 4 : 6)
+        let maximum = max(minimum, kind == .blur ? max(size.width, size.height) * 0.3 : min(size.width, size.height) * 0.5)
+        return minimum + (maximum - minimum) * amount
+    }
+
+    /// Nothing in the place can be read: it is covered completely, and the blur is larger than its letters.
+    /// If in doubt, the answer is no.
+    static func hides(_ place: CGRect, under annotation: Annotation, unit: CGFloat) -> Bool {
+        guard case let .blur(raw, kind, strength) = annotation.shape else { return false }
+        let area = raw.standardized
+        // Areas are drawn on whole pixels.
+        guard area.insetBy(dx: -1, dy: -1).contains(place) else { return false }
+        let grain = grain(of: area.size, kind: kind, strength: strength, unit: unit)
+        switch kind {
+        case .blur: return grain >= place.height / 2
+        case .pixelate: return grain >= place.height
+        case .cover: return true
+        }
+    }
+
     /// Effect inside the area only: nearby text doesn't bleed in and edges stay sharp.
     /// region uses Core Image coordinates (Y axis up).
     private static func hidden(_ input: CIImage, region: CGRect, kind: BlurKind,
                                strength: Double, unit: CGFloat) -> CIImage {
         let source = input.cropped(to: region).clampedToExtent()
-        let longSide = max(region.width, region.height)
-        let shortSide = min(region.width, region.height)
-        let amount = CGFloat(min(max(strength, 0), 1))
+        let grain = grain(of: region.size, kind: kind, strength: strength, unit: unit)
         switch kind {
         case .blur:
-            // At maximum strength: a smooth color patch, the text can't be guessed.
-            let minimum = unit * 4
-            let maximum = max(minimum, longSide * 0.3)
-            let sigma = minimum + (maximum - minimum) * amount
-            return source.applyingGaussianBlur(sigma: Double(sigma)).cropped(to: region)
+            return source.applyingGaussianBlur(sigma: Double(grain)).cropped(to: region)
         case .pixelate:
-            let minimum = unit * 6
-            let maximum = max(minimum, shortSide * 0.5)
             let filter = CIFilter.pixellate()
             filter.inputImage = source
-            filter.scale = Float(minimum + (maximum - minimum) * amount)
+            filter.scale = Float(grain)
             filter.center = CGPoint(x: region.minX, y: region.minY)
             return (filter.outputImage ?? source).cropped(to: region)
         case .cover:
@@ -168,7 +184,8 @@ enum EditorRenderer {
     }
 
     /// All blurs in order, at full resolution (for saving).
-    static func applyBlurs(to image: CGImage, _ annotations: [Annotation], unit: CGFloat) -> CGImage {
+    /// nil: they could not be drawn. The picture without them must never be saved instead.
+    static func applyBlurs(to image: CGImage, _ annotations: [Annotation], unit: CGFloat) -> CGImage? {
         let blurs = annotations.filter(\.isBlur)
         guard !blurs.isEmpty else { return image }
 
@@ -184,12 +201,12 @@ enum EditorRenderer {
                 .composited(over: output)
         }
 
-        return ciContext.createCGImage(output, from: extent, format: .RGBA8, colorSpace: rgbSpace(of: image)) ?? image
+        return ciContext.createCGImage(output, from: extent, format: .RGBA8, colorSpace: rgbSpace(of: image))
     }
 
     /// Full-resolution result: blurs, arrows, frames, lines, text, crop and background.
     static func render(base: CGImage, document: EditDocument, unit: CGFloat) -> CGImage? {
-        let blurred = applyBlurs(to: base, document.annotations, unit: unit)
+        guard let blurred = applyBlurs(to: base, document.annotations, unit: unit) else { return nil }
         let width = blurred.width
         let height = blurred.height
         guard let context = CGContext(

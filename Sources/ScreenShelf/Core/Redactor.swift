@@ -30,20 +30,15 @@ enum Redactor {
         let base = loaded.image
         let size = CGSize(width: base.width, height: base.height)
 
-        let existing: [CGRect] = document.annotations.compactMap { annotation in
-            if case let .blur(rect, _, _) = annotation.shape { return rect.standardized }
-            return nil
-        }
-        let found = try await sensitiveRects(in: forOCR, pixelSize: size)
-        let fresh = found.filter { rect in
-            !existing.contains { $0.contains(CGPoint(x: rect.midX, y: rect.midY)) }
-        }
-        guard !fresh.isEmpty else { return found.isEmpty ? .nothingPrivate : .alreadyHidden }
-
         // The same image "unit" as in the editor, so blurs look identical.
         let dpi = (loaded.properties[kCGImagePropertyDPIWidth] as? NSNumber)?.doubleValue ?? 72
         let density = max(1, CGFloat(dpi) / 72)
         let unit = max(density, min(size.width, size.height) / 900)
+
+        let found = try await sensitiveRects(in: forOCR, pixelSize: size)
+        let fresh = visible(found, under: document.annotations, unit: unit)
+        guard !fresh.isEmpty else { return found.isEmpty ? .nothingPrivate : .alreadyHidden }
+
         for rect in fresh {
             document.annotations.append(Annotation(shape: .blur(rect, .cover, 1), ink: .black, width: unit * 4))
         }
@@ -53,6 +48,11 @@ enum Redactor {
         try EditBackup.save(image, document: document, id: itemID, over: url,
                             source: source, properties: loaded.properties)
         return .hidden(fresh.count)
+    }
+
+    /// The areas that the edits don't hide completely.
+    static func visible(_ areas: [CGRect], under annotations: [Annotation], unit: CGFloat) -> [CGRect] {
+        areas.filter { area in !annotations.contains { EditorRenderer.hides(area, under: $0, unit: unit) } }
     }
 
     /// Areas with private data, in pixels of an image of pixelSize (origin at the top left).
@@ -99,7 +99,8 @@ enum Redactor {
                 }
             }
         }
-        return merged(rects)
+        // Nothing can be hidden outside of the picture.
+        return merged(rects.map { $0.intersection(CGRect(origin: .zero, size: pixelSize)) }.filter { !$0.isEmpty })
     }
 
     /// Merges overlapping areas (an amount and a number on one line).

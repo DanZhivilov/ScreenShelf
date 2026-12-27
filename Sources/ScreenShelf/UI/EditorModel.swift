@@ -262,15 +262,9 @@ final class EditorModel {
     }
 
     private func hide(_ rects: [CGRect]) {
-        let existing: [CGRect] = annotations.compactMap { annotation in
-            if case let .blur(rect, _, _) = annotation.shape { return rect.standardized }
-            return nil
-        }
-        let fresh = rects.filter { rect in
-            !existing.contains { $0.contains(CGPoint(x: rect.midX, y: rect.midY)) }
-        }
+        let fresh = Redactor.visible(rects, under: annotations, unit: unit)
         guard !fresh.isEmpty else {
-            note = existing.isEmpty
+            note = rects.isEmpty
                 ? Phrase("Личного не нашёл — ничего не скрыто", "No private info found — nothing was hidden")
                 : Phrase("Всё личное уже скрыто", "All private info is already hidden")
             return
