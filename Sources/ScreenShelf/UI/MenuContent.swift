@@ -61,8 +61,11 @@ struct MenuContent: View {
     private var updates: some View {
         let status = state.updateStatus(), text = status.text(version: state.currentVersion).text
         switch status {
+        case let .available(version) where state.isDeveloperBuild:
+            // This build is made from the project, so there is nothing to click here.
+            Text(tr("На GitHub вышла версия \(version)", "Version \(version) is on GitHub"))
         case .available:
-            Button { state.isDeveloperBuild ? Developer.shared.rebuild() : state.showUpdateWindow() } label: {
+            Button { state.showUpdateWindow() } label: {
                 Label(text, systemImage: "arrow.down.circle.fill")
             }
         case .checking, .latest, .installing:

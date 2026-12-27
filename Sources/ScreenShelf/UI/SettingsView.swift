@@ -368,10 +368,10 @@ private struct UpdateStatusRow: View {
         LabeledContent {
             switch status {
             case let .available(version):
-                Button(tr("Обновить до \(version)", "Update to \(version)")) {
-                    state.isDeveloperBuild ? Developer.shared.rebuild() : state.showUpdateWindow()
+                if !state.isDeveloperBuild {
+                    Button(tr("Обновить до \(version)", "Update to \(version)")) { state.showUpdateWindow() }
+                        .buttonStyle(.borderedProminent)
                 }
-                .buttonStyle(.borderedProminent)
             case .checking, .installing:
                 ProgressView().controlSize(.small)
             case .latest, .unknown:

@@ -21,6 +21,10 @@ struct DeveloperMenu: View {
         }
         Text(tr("Версия \(state.currentVersion), собрана \(developer.builtAt)", "Version \(state.currentVersion), built \(developer.builtAt)"))
         Divider()
+        if ReleaseRun.shared.isAvailable {
+            Button(tr("Выпустить обновление…", "Release an Update…")) { ReleaseRun.shared.show() }
+            Divider()
+        }
         Button(tr("Перечитать папку скриншотов", "Reload Screenshots Folder")) { state.startWatching() }
         Button(tr("Открыть журнал", "Open Debug Log")) { state.openDebugLog() }
         Button(tr("Показать приветствие", "Show Welcome Window")) { state.showWelcome() }

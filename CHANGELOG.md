@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- The menu and Settings say clearly whether there is an update: the latest version, a new one to install, a check in progress or a check that failed. A failed check is no longer shown as the latest version.
+- Private info counts as hidden only when all of it is covered. Fixed: card and phone numbers with wide gaps, short codes, IBANs, rotated photos, long and large pictures.
+- Hidden private info is also removed from file names and search, and the download address from edited pictures.
+- After hiding, ScreenShelf says that the original is kept and lets you delete it.
+- Screenshots renamed or moved in Finder stay in the history.
+- Finder Services take WebP, BMP and TIF files, say which files don’t fit, and are shown in the language of macOS.
+- Fixed: Copy, the editor and Hide Private Info left one still frame of a GIF. Now a GIF is copied as it is, and it can’t be edited or hidden.
+- Fixed: a PDF had only the first 50 screenshots. Now it has all of them.
+- Fixed: the shelf could stay on the screen or hide too early.
+- Fixed: one damaged entry could hide the whole history.
+- Fixed: an update never replaces ScreenShelf while the old version is still running.
+
 ## 2.14.2 (2026-12-26)
 
 - Fixed: the original of a blurred or edited screenshot stayed on the Mac after the screenshot was deleted. Now it is erased when ScreenShelf quits or within about a day, also for screenshots deleted in Finder.

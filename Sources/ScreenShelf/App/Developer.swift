@@ -42,6 +42,7 @@ final class Developer {
     func start() {
         guard project != nil else { return }
         compare()
+        ReleaseRun.shared.reportInstalled()
         // The code changes without telling us, so look when the menu opens.
         NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { Developer.shared.compare() }
@@ -70,7 +71,8 @@ final class Developer {
 
     /// Builds the app next to this one. This one is replaced only after it has quit.
     func rebuild() {
-        guard build != .building else { return }
+        // Both would build in the same folder.
+        guard build != .building, !ReleaseRun.shared.running else { return }
         build = .building
         Task {
             if let problem = await install() { build = .failed(problem) }
@@ -101,7 +103,11 @@ final class Developer {
         }
         do {
             try Updater.startSwap(ready) { _ in
-                Task { @MainActor in Developer.shared.build = .failed(Updater.UpdateError.notClosed.phrase) }
+                Task { @MainActor in
+                    let problem = Updater.UpdateError.notClosed.phrase
+                    Developer.shared.build = .failed(problem)
+                    ReleaseRun.shared.installCancelled(problem)
+                }
             }
         } catch {
             return Phrase("Не получилось заменить сборку, работает прежняя", "Couldn’t replace the build, the previous one still works")
