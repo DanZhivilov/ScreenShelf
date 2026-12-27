@@ -33,7 +33,7 @@ extension SharedStateTests {
             let url = TestPicture.newURL()
             try TestPicture.save(TestPicture.draw(600, 300, [.init(text: "Number", x: 60, y: 50)]), to: url)
             let item = TestPicture.item(url), model = try #require(EditorModel(item: item)), search = Search()
-            model.searchForPrivate = { _, _ in try await search.run() }
+            model.searchForPrivate = { _, _ in try await search.run().map { PrivatePlace(area: $0, texts: []) } }
             state.history = [item]
             state.openEditors[item.id] = model
             return (model, search)

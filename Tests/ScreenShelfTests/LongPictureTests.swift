@@ -21,11 +21,11 @@ extension SharedStateTests {
             try TestPicture.save(image, to: url)
             defer { EditBackup.remove(id); try? FileManager.default.removeItem(at: url) }
             // The editor and the shelf.
-            #expect(try await Redactor.sensitiveRects(in: image, pixelSize: CGSize(width: width, height: height)).count == count)
-            #expect(try await Redactor.apply(itemID: id, url: url) == .hidden(count))
+            #expect(try await Redactor.privatePlaces(in: image, pixelSize: CGSize(width: width, height: height)).count == count)
+            #expect(try await Redactor.apply(itemID: id, url: url).outcome == .hidden(count))
             // The saved file is really covered, from top to bottom.
             let saved = try #require(EditorRenderer.load(url)).image
-            #expect(try await Redactor.sensitiveRects(in: saved, pixelSize: CGSize(width: width, height: height)).isEmpty)
+            #expect(try await Redactor.privatePlaces(in: saved, pixelSize: CGSize(width: width, height: height)).isEmpty)
         }
 
         /// Lines are so close that some of them are cut by any edge between the parts.
@@ -34,7 +34,7 @@ extension SharedStateTests {
             for part in Redactor.parts(of: CGSize(width: 1600, height: height)).dropLast() {
                 for shift in [-30, -14, 0, 10] as [CGFloat] {
                     let image = TestPicture.draw(1600, height, [.init(text: "Phone +7 777 123 45 67", x: 80, y: part.maxY + shift, size: 28)])
-                    let places = try await Redactor.sensitiveRects(in: image, pixelSize: CGSize(width: 1600, height: height))
+                    let places = try await Redactor.privatePlaces(in: image, pixelSize: CGSize(width: 1600, height: height))
                     #expect(places.count == 1, "edge \(part.maxY), shift \(shift)")
                 }
             }
@@ -62,7 +62,7 @@ extension SharedStateTests {
             for bad in Redactor.parts(of: size).indices {
                 var index = 0
                 await #expect(throws: Broken.self) {
-                    try await Redactor.sensitiveRects(in: image, pixelSize: size) { part in
+                    try await Redactor.privatePlaces(in: image, pixelSize: size) { part in
                         defer { index += 1 }
                         if index == bad { throw Broken() }
                         return try await Redactor.read(part)
@@ -74,14 +74,14 @@ extension SharedStateTests {
         /// A number wider than the overlap of the parts, across an edge between them.
         @Test func hugeText() async throws {
             let image = TestPicture.draw(4000, 3200, [.init(text: "8 777 123 45 67", x: 700, y: 2000, size: 360)])
-            let places = try await Redactor.sensitiveRects(in: image, pixelSize: CGSize(width: 4000, height: 3200))
-            #expect(places.count == 1 && (places.first?.minX ?? 9999) < 740 && (places.first?.maxX ?? 0) > 3000, "\(places)")
+            let places = try await Redactor.privatePlaces(in: image, pixelSize: CGSize(width: 4000, height: 3200))
+            #expect(places.count == 1 && (places.first?.area.minX ?? 9999) < 740 && (places.first?.area.maxX ?? 0) > 3000, "\(places)")
         }
 
         /// An ordinary large screenshot with small text.
         @Test func largeScreen() async throws {
             let (image, count) = page(5120, 2880, step: 180, size: 22)
-            #expect(try await Redactor.sensitiveRects(in: image, pixelSize: CGSize(width: 5120, height: 2880)).count == count)
+            #expect(try await Redactor.privatePlaces(in: image, pixelSize: CGSize(width: 5120, height: 2880)).count == count)
         }
     }
 }

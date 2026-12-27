@@ -27,7 +27,7 @@ struct RedactorTests {
             CGRect(x: 0, y: 0, width: 10, height: 10),
             CGRect(x: 5, y: 5, width: 10, height: 10),
             CGRect(x: 100, y: 100, width: 5, height: 5),
-        ])
+        ].map { PrivatePlace(area: $0, texts: []) }).map(\.area)
         #expect(rects.count == 2)
         #expect(rects[0] == CGRect(x: 0, y: 0, width: 15, height: 15))
     }

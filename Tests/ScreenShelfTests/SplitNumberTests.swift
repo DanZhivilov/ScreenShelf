@@ -5,7 +5,7 @@ import Testing
 /// A number with wide gaps comes from text recognition in pieces: "4400", "1234", "5678", "9010".
 @Suite struct SplitNumberTests {
     private func found(_ lines: [TestPicture.Line], width: Int = 1600, height: Int = 500) async throws -> [CGRect] {
-        try await Redactor.sensitiveRects(in: TestPicture.draw(width, height, lines), pixelSize: CGSize(width: width, height: height))
+        try await Redactor.privatePlaces(in: TestPicture.draw(width, height, lines), pixelSize: CGSize(width: width, height: height)).map(\.area)
     }
 
     private func row(_ texts: [String], step: CGFloat, size: CGFloat = 48, y: CGFloat = 200) -> [TestPicture.Line] {

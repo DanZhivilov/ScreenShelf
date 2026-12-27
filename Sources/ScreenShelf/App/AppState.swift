@@ -1146,8 +1146,13 @@ final class AppState {
                                     source: source, properties: properties)
             }.value
             model.dirty = false
-            pictureChanged(current)
-            return .saved(current)
+            let name = cleanName(of: current, from: model.hiddenTexts)
+            pictureChanged(name.item)
+            if name.change == .failed {
+                shelf.showToast(Phrase("Скрин сохранён, но личное осталось в имени файла", "Saved, but private info is still in the file name"),
+                                symbol: "exclamationmark.triangle")
+            }
+            return .saved(name.item)
         } catch EditBackup.Failure.changedOutside {
             if let new = EditBackup.source(current.id, url), model.adopt(new) {
                 model.errorText = Phrase(
@@ -1294,6 +1299,9 @@ final class AppState {
         guard item.isRenamed else { return }
         perform(item) { try FileOrganizer.rename(item.currentURL, toBase: item.originalBase) }
     }
+
+    /// Tests make it fail.
+    @ObservationIgnored var renameFile: (URL, String) throws -> URL = { try FileOrganizer.rename($0, toBase: $1) }
 
     /// Returns the new place. Tests use a folder of their own instead of the real Trash.
     @ObservationIgnored var moveToTrash: (URL) throws -> URL? = { file in
@@ -1614,12 +1622,39 @@ final class AppState {
                 let outcome = await Task.detached(priority: .userInitiated) {
                     try? await Redactor.apply(itemID: id, url: url)
                 }.value
-                if case .hidden = outcome { pictureChanged(history.first { $0.id == id } ?? current) }
-                result.add(outcome, for: current)
+                let name = cleanName(of: current, from: outcome?.texts ?? [])
+                if case .hidden = outcome?.outcome { pictureChanged(name.item) }
+                result.add(outcome?.outcome, name: name.change, for: name.item)
             }
             redacting = false
             showRedacted(result)
         }
+    }
+
+    /// What is hidden on the picture must not stay in the name of the file, nor in the name to go back to.
+    /// The file keeps its extension and never takes the name of another one.
+    private func cleanName(of item: HistoryItem, from texts: [String]) -> (item: HistoryItem, change: PrivateName.Change) {
+        var item = history.first { $0.id == item.id } ?? item
+        func cleaned(_ base: String) -> String? { PrivateName.cleaned(base, of: texts, app: item.app, date: item.date) }
+        let base = cleaned(item.baseName), isOriginalPrivate = cleaned(item.originalBase) != nil
+        guard base != nil || isOriginalPrivate else { return (item, .unchanged) }
+        do {
+            if let base { item.currentURL = try renameFile(item.currentURL, base) }
+        } catch {
+            Log.files.error("Cleaning a name failed: \(error.localizedDescription, privacy: .private)")
+            return (item, .failed)
+        }
+        if isOriginalPrivate { item.originalName = item.displayName }
+        if let index = history.firstIndex(where: { $0.id == item.id }) {
+            history[index].currentURL = item.currentURL
+            history[index].originalName = item.originalName
+            store.save(history)
+        }
+        EditBackup.remember(item.id, at: item.currentURL)
+        FloatingShotController.shared.refresh(item)
+        // The text was being read from the file with the old name.
+        if textUpdates[item.id] != nil { updateSearchText(item) }
+        return (item, base == nil ? .unchanged : .cleaned)
     }
 
     private func showRedacted(_ result: RedactResult) {
@@ -1628,13 +1663,13 @@ final class AppState {
         if result.total == 1, let item = hidden.first {
             copy(item)
             shelf.showToast(
-                Phrase("Скрыто: \(result.places) · скрин в буфере", "\(result.places) hidden · screenshot copied"),
-                symbol: "eye.slash",
+                result.text,
+                symbol: result.isIncomplete ? "exclamationmark.triangle" : "eye.slash",
                 actionTitle: Phrase("Поправить", "Adjust")
             ) { AppState.shared.openEditor(item) }
         } else {
             copyFiles(hidden)
-            shelf.showToast(result.text, symbol: result.failed.isEmpty ? (hidden.isEmpty ? "checkmark.shield" : "eye.slash")
+            shelf.showToast(result.text, symbol: !result.isIncomplete ? (hidden.isEmpty ? "checkmark.shield" : "eye.slash")
                 : "exclamationmark.triangle", details: result.details)
         }
     }

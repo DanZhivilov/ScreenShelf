@@ -21,7 +21,7 @@ enum SplitNumbers {
         try! NSRegularExpression(pattern: pattern)
     }
 
-    static func places(in pieces: [TextPiece]) -> [CGRect] {
+    static func places(in pieces: [TextPiece]) -> [PrivatePlace] {
         rows(pieces).flatMap { row in
             matches(in: row, card) { groups, _ in !PrivateNumbers.isTable(groups) } + matches(in: row, phone) { $1.allSatisfy { $0 < 2 } }
         }
@@ -54,7 +54,7 @@ enum SplitNumbers {
 
     /// Numbers that are spread over several pieces. The rest is found in each piece on its own.
     private static func matches(in row: [TextPiece], _ regex: NSRegularExpression,
-                                where isPrivate: (_ groups: [String], _ gaps: [CGFloat]) -> Bool) -> [CGRect] {
+                                where isPrivate: (_ groups: [String], _ gaps: [CGFloat]) -> Bool) -> [PrivatePlace] {
         var line = "", starts: [Int] = []
         for piece in row {
             if !line.isEmpty { line += " " }
@@ -73,7 +73,7 @@ enum SplitNumbers {
             guard places.count > 1, let number = Range(match.range, in: line) else { return nil }
             let groups = line[number].split { !$0.isNumber }.map(String.init)
             guard isPrivate(groups, zip(used, used.dropFirst()).map(gap)) else { return nil }
-            return places.reduce(places[0]) { $0.union($1) }
+            return PrivatePlace(area: places.reduce(places[0]) { $0.union($1) }, texts: [String(line[number])])
         }
     }
 }

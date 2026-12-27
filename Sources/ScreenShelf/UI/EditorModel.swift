@@ -237,8 +237,14 @@ final class EditorModel {
     var findingPrivate: Bool { privateSearch != nil }
     private var privateSearch: Task<Bool, Never>?
     /// Tests answer instead of text recognition.
-    @ObservationIgnored var searchForPrivate: @MainActor (CGImage, CGSize) async throws -> [CGRect] = {
-        try await Redactor.sensitiveRects(in: $0, pixelSize: $1)
+    @ObservationIgnored var searchForPrivate: @MainActor (CGImage, CGSize) async throws -> [PrivatePlace] = {
+        try await Redactor.privatePlaces(in: $0, pixelSize: $1)
+    }
+
+    private var privatePlaces: [PrivatePlace] = []
+    /// What was found and is covered now. If a cover was removed by hand, that text is not here.
+    var hiddenTexts: [String] {
+        privatePlaces.filter { Redactor.visible([$0.area], under: annotations, unit: unit).isEmpty }.flatMap(\.texts)
     }
 
     /// Adds blurs over card and phone numbers, emails, amounts and tokens.
@@ -252,11 +258,12 @@ final class EditorModel {
             let result = try? await searchForPrivate(base, pixelSize)
             guard !Task.isCancelled else { return false }
             privateSearch = nil
-            guard let rects = result else {
+            guard let places = result else {
                 errorText = Phrase("Не получилось прочитать весь скрин — ничего не скрыто", "Couldn’t read the whole screenshot — nothing was hidden")
                 return false
             }
-            hide(rects)
+            privatePlaces = places
+            hide(places.map(\.area))
             return true
         }
     }

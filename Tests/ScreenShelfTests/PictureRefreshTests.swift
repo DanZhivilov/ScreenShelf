@@ -84,7 +84,7 @@ extension SharedStateTests {
             defer { panel.close() }
             #expect(panel.shots.map(\.fileURL) == [first.currentURL, second.currentURL])
             let before = panel.shots.map { bytes($0.image) }
-            #expect(try await Redactor.apply(itemID: second.id, url: second.currentURL) == .hidden(1))
+            #expect(try await Redactor.apply(itemID: second.id, url: second.currentURL).outcome == .hidden(1))
             state.pictureChanged(second)
             #expect(bytes(panel.shots[0].image) == before[0])
             #expect(bytes(panel.shots[1].image) != before[1])

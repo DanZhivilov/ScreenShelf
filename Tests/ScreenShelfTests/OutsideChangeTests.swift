@@ -79,7 +79,7 @@ extension SharedStateTests {
         @Test func hidePrivateInfoKeepsOutsideMarkup() async throws {
             try edit()
             try markUpOutside()
-            guard case .hidden = try await Redactor.apply(itemID: id, url: url) else { Issue.record("not hidden"); return }
+            guard case .hidden = try await Redactor.apply(itemID: id, url: url).outcome else { Issue.record("not hidden"); return }
             #expect(try isBlue(current()))
         }
 
@@ -214,7 +214,7 @@ extension SharedStateTests {
             let model = try #require(EditorModel(item: item))
             model.annotations.append(arrow())
             model.dirty = true
-            guard case let .hidden(hidden) = try await Redactor.apply(itemID: id, url: url) else { Issue.record("not hidden"); return }
+            guard case let .hidden(hidden) = try await Redactor.apply(itemID: id, url: url).outcome else { Issue.record("not hidden"); return }
             guard case .needsReview = await AppState.shared.saveEdits(model) else { Issue.record("saved without showing"); return }
             #expect(model.annotations.count == hidden + 1)
         }

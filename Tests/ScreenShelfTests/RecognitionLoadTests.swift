@@ -90,7 +90,7 @@ extension SharedStateTests {
                         case 2: return await OCRService.recognizeHeader(image.value).isEmpty == false
                         default:
                             let size = CGSize(width: 900, height: 300)
-                            return (try? await Redactor.sensitiveRects(in: image.value, pixelSize: size))?.isEmpty == false
+                            return (try? await Redactor.privatePlaces(in: image.value, pixelSize: size))?.isEmpty == false
                         }
                     }.value
                     found.append(ok)
@@ -130,7 +130,7 @@ extension SharedStateTests {
         private func expectClean(_ urls: [URL]) async throws {
             for url in urls {
                 let image = try #require(EditorRenderer.load(url)).image
-                #expect(try await Redactor.sensitiveRects(in: image, pixelSize: CGSize(width: 900, height: 300)).isEmpty)
+                #expect(try await Redactor.privatePlaces(in: image, pixelSize: CGSize(width: 900, height: 300)).isEmpty)
                 #expect(await !OCRService.extract(url: url).text.contains("4111"))
             }
         }

@@ -29,12 +29,12 @@ extension SharedStateTests {
         func hidePrivateInfo(orientation: Int, ext: String) async throws {
             let url = try photo(orientation, ext), id = UUID()
             defer { EditBackup.remove(id); try? FileManager.default.removeItem(at: url) }
-            #expect(try await Redactor.apply(itemID: id, url: url) == .hidden(1))
+            #expect(try await Redactor.apply(itemID: id, url: url).outcome == .hidden(1))
             try expectUpright(url)
             let text = await OCRService.extract(url: url).text
             #expect(text.contains("Delivery") && !text.contains("777") && !text.contains("45"), "\(text)")
             // Once more: nothing turns a second time.
-            #expect(try await Redactor.apply(itemID: id, url: url) == .alreadyHidden)
+            #expect(try await Redactor.apply(itemID: id, url: url).outcome == .alreadyHidden)
             try expectUpright(url)
             // The original comes back as it was, together with its orientation.
             try EditBackup.restore(id, to: url, expecting: EditBackup.fingerprint(url))

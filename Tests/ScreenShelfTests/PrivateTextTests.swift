@@ -68,7 +68,7 @@ import Testing
         let size = CGSize(width: 1200, height: 900)
         func count(_ texts: [String]) async throws -> Int {
             let lines = texts.enumerated().map { TestPicture.Line(text: $1, x: 60, y: 40 + CGFloat($0) * 140) }
-            return try await Redactor.sensitiveRects(in: TestPicture.draw(1200, 900, lines), pixelSize: size).count
+            return try await Redactor.privatePlaces(in: TestPicture.draw(1200, 900, lines), pixelSize: size).count
         }
         #expect(try await count(["Phone 8.777.123.45.67", "Phone +1 415.555.0132", "Card 4400.1234.5678.9010", "Phone 8 (777) 123–45–67",
                                  "Key wJalrXUtnFEMI/K7MDENG", "anna@mail.ru"]) == 6)

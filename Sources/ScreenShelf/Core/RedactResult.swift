@@ -7,11 +7,18 @@ struct RedactResult {
     private(set) var nothingPrivate: [HistoryItem] = []
     private(set) var failed: [HistoryItem] = []
     private(set) var places = 0
+    /// Files whose names had something of it: without it now, or still with it.
+    private var cleanedNames = Set<UUID>(), leftNames = Set<UUID>()
 
     var total: Int { hidden.count + alreadyHidden.count + nothingPrivate.count + failed.count }
 
     /// nil: it didn't work. A file that comes twice is counted once, and "hidden" stays "hidden".
-    mutating func add(_ outcome: Redactor.Outcome?, for item: HistoryItem) {
+    mutating func add(_ outcome: Redactor.Outcome?, name: PrivateName.Change = .unchanged, for item: HistoryItem) {
+        switch name {
+        case .unchanged: break
+        case .cleaned: cleanedNames.insert(item.id); leftNames.remove(item.id)
+        case .failed: leftNames.insert(item.id)
+        }
         let wasHidden = hidden.contains { $0.id == item.id }
         if case let .hidden(count) = outcome { places += count } else if wasHidden, outcome != nil { return }
         hidden.removeAll { $0.id == item.id }
@@ -26,8 +33,22 @@ struct RedactResult {
         }
     }
 
+    /// Something private is still visible, on a picture or in a name.
+    var isIncomplete: Bool { !failed.isEmpty || !leftNames.isEmpty }
+
     var text: Phrase {
         if total == 1 {
+            if !leftNames.isEmpty {
+                return hidden.isEmpty
+                    ? Phrase("Личное осталось в имени файла", "Private info is still in the file name")
+                    : Phrase("Скрыто: \(places), но личное осталось в имени файла", "\(places) hidden, but private info is still in the file name")
+            }
+            if !hidden.isEmpty {
+                return cleanedNames.isEmpty
+                    ? Phrase("Скрыто: \(places) · скрин в буфере", "\(places) hidden · screenshot copied")
+                    : Phrase("Скрыто: \(places), имя очищено · скрин в буфере", "\(places) hidden, file name cleaned · copied")
+            }
+            if !cleanedNames.isEmpty { return Phrase("Скрин уже скрыт, имя файла очищено", "Already hidden, file name cleaned") }
             if !failed.isEmpty { return Phrase("Не получилось: личное не скрыто, скрин не изменён", "Something went wrong: nothing was hidden, screenshot unchanged") }
             if !alreadyHidden.isEmpty { return Phrase("Всё личное уже скрыто", "All private info is already hidden") }
             return Phrase("Личного не нашёл — скрин не изменён", "No private info found — screenshot unchanged")
@@ -37,6 +58,8 @@ struct RedactResult {
             alreadyHidden.isEmpty ? nil : Phrase("уже скрыто: \(alreadyHidden.count)", "already hidden: \(alreadyHidden.count)"),
             nothingPrivate.isEmpty ? nil : Phrase("личного нет: \(nothingPrivate.count)", "nothing private: \(nothingPrivate.count)"),
             failed.isEmpty ? nil : Phrase("ошибка: \(failed.count)", "failed: \(failed.count)"),
+            leftNames.isEmpty ? nil : Phrase("личное в имени: \(leftNames.count)", "still in the file name: \(leftNames.count)"),
+            cleanedNames.isEmpty ? nil : Phrase("имён очищено: \(cleanedNames.count)", "file names cleaned: \(cleanedNames.count)"),
         ].compactMap { $0 }
         func joined(_ texts: [String]) -> String {
             let text = texts.joined(separator: " · ")

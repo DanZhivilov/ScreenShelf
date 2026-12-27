@@ -3,6 +3,12 @@ import Foundation
 import ImageIO
 import Vision
 
+/// Private info on a picture: where it is and what it says.
+struct PrivatePlace: Equatable, Sendable {
+    var area: CGRect
+    var texts: [String]
+}
+
 /// "Hide Private Info": finds card and phone numbers, emails, amounts and tokens
 /// and covers them. All on the Mac, no network. The result is regular editor edits:
 /// the original stays in a backup, and blurs can be moved or removed later.
@@ -17,8 +23,9 @@ enum Redactor {
         case nothingPrivate
     }
 
-    /// Hides private info and writes the result over the screenshot.
-    static func apply(itemID: UUID, url: URL) async throws -> Outcome {
+    /// Hides private info and writes the result over the screenshot. Also returns what is hidden there:
+    /// it must not stay in the name of the file.
+    static func apply(itemID: UUID, url: URL) async throws -> (outcome: Outcome, texts: [String]) {
         // Already edited: work with the original and add to its previous edits (as the editor does).
         // Changed by another app since then: work with the file as it is now.
         guard let source = EditBackup.source(itemID, url) else { throw Failure.read }
@@ -33,9 +40,10 @@ enum Redactor {
         let density = max(1, CGFloat(dpi) / 72)
         let unit = max(density, min(size.width, size.height) / 900)
 
-        let found = try await sensitiveRects(in: base, pixelSize: size)
-        let fresh = visible(found, under: document.annotations, unit: unit)
-        guard !fresh.isEmpty else { return found.isEmpty ? .nothingPrivate : .alreadyHidden }
+        let found = try await privatePlaces(in: base, pixelSize: size)
+        let texts = found.flatMap(\.texts)
+        let fresh = visible(found.map(\.area), under: document.annotations, unit: unit)
+        guard !fresh.isEmpty else { return (found.isEmpty ? .nothingPrivate : .alreadyHidden, texts) }
 
         for rect in fresh {
             document.annotations.append(Annotation(shape: .blur(rect, .cover, 1), ink: .black, width: unit * 4))
@@ -45,7 +53,7 @@ enum Redactor {
         else { throw Failure.render }
         try EditBackup.save(image, document: document, id: itemID, over: url,
                             source: source, properties: loaded.properties)
-        return .hidden(fresh.count)
+        return (.hidden(fresh.count), texts)
     }
 
     /// The areas that the edits don't hide completely.
@@ -73,32 +81,33 @@ enum Redactor {
         }
     }
 
-    /// Areas with private data, in pixels of an image of pixelSize (origin at the top left).
+    /// Private data, in pixels of an image of pixelSize (origin at the top left).
     /// Throws if any part of the picture could not be read: that must not look like "nothing private here".
-    static func sensitiveRects(in image: CGImage, pixelSize: CGSize,
-                               read: (CGImage) async throws -> [CGRect] = read) async throws -> [CGRect] {
+    static func privatePlaces(in image: CGImage, pixelSize: CGSize,
+                              read: (CGImage) async throws -> [PrivatePlace] = read) async throws -> [PrivatePlace] {
         let parts = parts(of: pixelSize)
         // Only on the whole picture: text so large that the edges cut it in every part. Small text is misread there.
-        var rects = parts.count < 2 ? [] : try await read(image).filter {
-            $0.width > overlap.width * 0.8 || $0.height > overlap.height * 0.8
+        var places = parts.count < 2 ? [] : try await read(image).filter {
+            $0.area.width > overlap.width * 0.8 || $0.area.height > overlap.height * 0.8
         }
         for part in parts {
             try Task.checkCancellation()
             // A part uses the pixels of the whole picture and doesn't copy them.
             guard let piece = parts.count > 1 ? image.cropping(to: part) : image else { throw Failure.read }
-            rects += try await read(piece).map { $0.offsetBy(dx: part.minX, dy: part.minY) }
+            places += try await read(piece).map { PrivatePlace(area: $0.area.offsetBy(dx: part.minX, dy: part.minY), texts: $0.texts) }
         }
         // Nothing can be hidden outside of the picture.
-        return merged(rects.map { $0.intersection(CGRect(origin: .zero, size: pixelSize)) }.filter { !$0.isEmpty })
+        return merged(places.map { PrivatePlace(area: $0.area.intersection(CGRect(origin: .zero, size: pixelSize)), texts: $0.texts) }
+            .filter { !$0.area.isEmpty })
     }
 
     /// Reads one picture or part. The time limit is for each of them.
-    static func read(_ image: CGImage) async throws -> [CGRect] {
+    static func read(_ image: CGImage) async throws -> [PrivatePlace] {
         let input = Unchecked(value: image)
-        return try await RecognitionQueue.shared.run(timeout: 60) { try findRects(in: input.value) }
+        return try await RecognitionQueue.shared.run(timeout: 60) { try findPlaces(in: input.value) }
     }
 
-    private static func findRects(in image: CGImage) throws -> [CGRect] {
+    private static func findPlaces(in image: CGImage) throws -> [PrivatePlace] {
         let pixelSize = CGSize(width: image.width, height: image.height)
         let request = VNRecognizeTextRequest()
         RecognitionLanguages.configure(request)
@@ -120,9 +129,9 @@ enum Redactor {
                 (try? candidate.boundingBox(for: range)?.boundingBox).map { pixels($0, of: pixelSize) } ?? line
             }
         }
-        return places(in: pieces).map { rect in
-            let pad = max(2, rect.height * 0.25)
-            return rect.insetBy(dx: -pad, dy: -pad)
+        return places(in: pieces).map { place in
+            let pad = max(2, place.area.height * 0.25)
+            return PrivatePlace(area: place.area.insetBy(dx: -pad, dy: -pad), texts: place.texts)
         }
     }
 
@@ -132,20 +141,22 @@ enum Redactor {
     }
 
     /// Private data in recognized text.
-    static func places(in pieces: [TextPiece]) -> [CGRect] {
+    static func places(in pieces: [TextPiece]) -> [PrivatePlace] {
         pieces.flatMap { piece in
-            Patterns.privateRanges(in: piece.text).map(piece.place)
+            Patterns.privateRanges(in: piece.text).map { PrivatePlace(area: piece.place($0), texts: [String(piece.text[$0])]) }
         } + SplitNumbers.places(in: pieces)
     }
 
     /// Merges overlapping areas (an amount and a number on one line).
-    static func merged(_ rects: [CGRect]) -> [CGRect] {
-        var result: [CGRect] = []
-        for rect in rects {
-            var area = rect
+    static func merged(_ places: [PrivatePlace]) -> [PrivatePlace] {
+        var result: [PrivatePlace] = []
+        for var place in places {
             // The merged area may reach others.
-            while let index = result.firstIndex(where: { $0.intersects(area) }) { area = area.union(result.remove(at: index)) }
-            result.append(area)
+            while let index = result.firstIndex(where: { $0.area.intersects(place.area) }) {
+                let other = result.remove(at: index)
+                place = PrivatePlace(area: place.area.union(other.area), texts: place.texts + other.texts)
+            }
+            result.append(place)
         }
         return result
     }

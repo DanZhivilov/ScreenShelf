@@ -34,6 +34,8 @@ enum Namer {
         }
         let cleanedApp = sanitize(input.appShort ?? "")
         let app = cleanedApp.isEmpty ? fallbackApp.text(in: input.language) : cleanedApp
+        // Private data must not get into a name, wherever the title came from.
+        func fileTitle(_ text: String) -> String { Namer.fileTitle(Patterns.scrubbedTitle(text)) }
         func named(_ kind: Phrase, _ name: String?) -> String {
             limit([app, kind.text(in: input.language)] + fileTitle(name ?? "").split(separator: "-").map(String.init))
         }

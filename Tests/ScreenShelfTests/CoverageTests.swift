@@ -32,7 +32,7 @@ extension SharedStateTests {
 
         private func place(in image: CGImage) async throws -> CGRect {
             let size = CGSize(width: image.width, height: image.height)
-            return try #require(try await Redactor.sensitiveRects(in: image, pixelSize: size).first)
+            return try #require(try await Redactor.privatePlaces(in: image, pixelSize: size).first).area
         }
 
         @Test(arguments: Blur.allCases)
@@ -44,7 +44,7 @@ extension SharedStateTests {
             let source = try #require(EditBackup.source(id, url))
             try EditBackup.save(try #require(EditorRenderer.render(base: image, document: document, unit: 1)),
                                 document: document, id: id, over: url, source: source, properties: [:])
-            #expect(try await Redactor.apply(itemID: id, url: url) == (blur.isEnough ? .alreadyHidden : .hidden(1)))
+            #expect(try await Redactor.apply(itemID: id, url: url).outcome == (blur.isEnough ? .alreadyHidden : .hidden(1)))
             #expect(await !OCRService.extract(url: url).text.contains { $0.isNumber })
         }
 

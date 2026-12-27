@@ -56,9 +56,9 @@ import Testing
             NSRect(x: 0, y: 0, width: 900, height: 200).fill()
             ("Total: \(amount)" as NSString).draw(at: NSPoint(x: 60, y: 80), withAttributes: font)
             NSGraphicsContext.restoreGraphicsState()
-            let rects = try await Redactor.sensitiveRects(in: try #require(bitmap.cgImage), pixelSize: CGSize(width: 900, height: 200))
+            let rects = try await Redactor.privatePlaces(in: try #require(bitmap.cgImage), pixelSize: CGSize(width: 900, height: 200))
             #expect(rects.count == 1, "\(amount)")
-            #expect((rects.first?.width ?? 0) > (amount as NSString).size(withAttributes: font).width * 0.85, "\(amount)")
+            #expect((rects.first?.area.width ?? 0) > (amount as NSString).size(withAttributes: font).width * 0.85, "\(amount)")
         }
     }
 }
