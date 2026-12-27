@@ -10,13 +10,14 @@ enum Processor {
         let isVideo = ext == "mov" || ext == "mp4"
         let originalName = source.lastPathComponent
 
-        DebugLog.write("process start: \(originalName)")
+        DebugLog.write("process start: \(ext)")
         let ready = await FileReadiness.waitUntilStable(source, isVideo: isVideo)
         DebugLog.write("ready: \(ready)")
         guard fm.fileExists(atPath: source.path) else { return nil }
         let date = (try? source.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? Date()
 
         guard ready else {
+            Log.files.error("The file didn't finish saving")
             return failed(source, originalName: originalName, date: date, isVideo: isVideo,
                           reason: HistoryItem.unfinished.ru)
         }
@@ -42,7 +43,7 @@ enum Processor {
 
         do {
             let renamed = try FileOrganizer.rename(source, toBase: base)
-            Log.files.info("Renamed to \(renamed.lastPathComponent, privacy: .public)")
+            Log.files.info("Renamed")
             return HistoryItem(
                 originalName: originalName,
                 currentURL: renamed,
@@ -54,7 +55,8 @@ enum Processor {
                 searchText: searchable(text)
             )
         } catch {
-            DebugLog.write("rename error: \(error)")
+            DebugLog.write("rename error: \(Log.code(error))")
+            Log.files.error("Rename failed: \(Log.code(error), privacy: .public)")
             return failed(source, originalName: originalName, date: date, isVideo: isVideo,
                           reason: error.localizedDescription)
         }
@@ -72,7 +74,6 @@ enum Processor {
     /// On error the file stays as is, with its original name.
     private static func failed(_ source: URL, originalName: String, date: Date,
                                isVideo: Bool, reason: String) -> HistoryItem {
-        Log.files.error("Failed: \(reason, privacy: .public)")
         return HistoryItem(
             originalName: originalName,
             currentURL: source,

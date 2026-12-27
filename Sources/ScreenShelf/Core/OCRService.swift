@@ -80,7 +80,7 @@ enum OCRService {
         do {
             try handler.perform([request])
         } catch {
-            Log.ocr.error("OCR failed: \(error.localizedDescription, privacy: .public)")
+            Log.ocr.error("OCR failed: \(Log.code(error), privacy: .public)")
             return []
         }
         let observations = request.results ?? []
@@ -116,7 +116,7 @@ extension OCRService {
             do {
                 try handler.perform([textRequest, barcodeRequest])
             } catch {
-                Log.ocr.error("Extract failed: \(error.localizedDescription, privacy: .public)")
+                Log.ocr.error("Extract failed: \(Log.code(error), privacy: .public)")
                 return ScreenText(text: "", links: [])
             }
             let lines = (textRequest.results ?? []).compactMap { $0.topCandidates(1).first?.string }

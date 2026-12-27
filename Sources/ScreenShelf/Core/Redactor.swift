@@ -118,7 +118,7 @@ enum Redactor {
         do {
             try handler.perform([request])
         } catch {
-            Log.ocr.error("Redact OCR failed: \(error.localizedDescription, privacy: .public)")
+            Log.ocr.error("Redact OCR failed: \(Log.code(error), privacy: .public)")
             throw error
         }
 

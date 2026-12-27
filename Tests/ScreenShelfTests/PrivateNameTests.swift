@@ -56,8 +56,9 @@ extension SharedStateTests {
             #expect(state.shelf.toast?.text.en.contains("file name cleaned") == true)
             // Search and the history on disk.
             state.saveBeforeQuit()
-            // Without identifiers: random digits in them may look like a part of the number.
+            // Without identifiers and file numbers: random digits in them may look like a part of the number.
             let saved = try String(contentsOf: HistoryStore().fileURL, encoding: .utf8).replacing(#/[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}/#, with: "")
+                .replacing(#/"file"\s*:\s*\{[^}]*\}/#, with: "")
             for word in ["777", "anna", "4400"] {
                 #expect(!state.matches(hidden, query: word))
                 #expect(!saved.contains(word), "\(word) in \(saved)")

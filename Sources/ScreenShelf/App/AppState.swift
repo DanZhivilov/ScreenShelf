@@ -859,7 +859,7 @@ final class AppState {
 
     private func enqueue(_ urls: [URL]) {
         let app = FrontAppTracker.shared.current
-        DebugLog.write("enqueue \(urls.map(\.lastPathComponent)), app: \(app?.short ?? "nil")")
+        DebugLog.write("enqueue \(urls.count), app: \(app?.short ?? "nil")")
         // Before the shelf appears: the windows should be as they are in the picture.
         let windows = ScreenWindow.current(includingOwn: !hideFromCapture)
         for url in urls {
@@ -895,7 +895,7 @@ final class AppState {
             DebugLog.write("processor returned nil (file gone)")
             return
         }
-        DebugLog.write("done: \(item.displayName), failed: \(item.failed) \(item.errorText ?? "")")
+        DebugLog.write("done, failed: \(item.failed)")
         hasNewScreens = true
         // The same card on the shelf gets its name in place instead of being swapped for another one.
         item.id = job.placeholderID
@@ -1288,7 +1288,7 @@ final class AppState {
                 return .saved(copy)
             }
         } catch {
-            Log.files.error("Edit failed: \(error.localizedDescription, privacy: .public)")
+            Log.files.error("Edit failed: \(Log.code(error), privacy: .public)")
         }
         model.errorText = Phrase("Не получилось сохранить — скрин не изменён",
                                  "Couldn’t save — screenshot unchanged")
@@ -1343,7 +1343,7 @@ final class AppState {
             try EditBackup.restore(item.id, to: url, expecting: fingerprint)
             pictureChanged(item)
         } catch {
-            Log.files.error("Restore failed: \(error.localizedDescription, privacy: .public)")
+            Log.files.error("Restore failed: \(Log.code(error), privacy: .public)")
             shelf.showToast(Phrase("Не получилось вернуть — скрин не изменён", "Couldn’t revert — screenshot unchanged"),
                             symbol: "exclamationmark.triangle")
         }
@@ -1458,7 +1458,7 @@ final class AppState {
                 removed.insert(item.id)
                 if let inTrash { trashed.append((item, inTrash)) }
             } catch {
-                Log.files.error("Trash failed: \(error.localizedDescription, privacy: .public)")
+                Log.files.error("Trash failed: \(Log.code(error), privacy: .public)")
                 failed = true
             }
         }
@@ -1588,7 +1588,7 @@ final class AppState {
                 EditBackup.remember(item.id, at: url)
                 moved += 1
             } catch {
-                Log.files.error("Archive failed: \(error.localizedDescription, privacy: .public)")
+                Log.files.error("Archive failed: \(Log.code(error), privacy: .public)")
             }
         }
         guard moved > 0 else { return }
@@ -1634,7 +1634,7 @@ final class AppState {
                 history.insert(restored, at: index)
                 EditBackup.remember(restored.id, at: destination)
             } catch {
-                Log.files.error("Undo trash failed: \(error.localizedDescription, privacy: .public)")
+                Log.files.error("Undo trash failed: \(Log.code(error), privacy: .public)")
                 failed = true
             }
         }
@@ -1777,7 +1777,7 @@ final class AppState {
         do {
             if let base { item.currentURL = try renameFile(item.currentURL, base) }
         } catch {
-            Log.files.error("Cleaning a name failed: \(error.localizedDescription, privacy: .private)")
+            Log.files.error("Cleaning a name failed: \(Log.code(error), privacy: .public)")
             return (item, .failed)
         }
         if isOriginalPrivate { item.originalName = item.displayName }
@@ -1870,7 +1870,7 @@ final class AppState {
             } catch {
                 let message = (error as? PhraseError)?.phrase
                     ?? Phrase("Не получилось перевести", "Couldn’t translate")
-                Log.ocr.error("Translate failed: \(error.localizedDescription, privacy: .public)")
+                Log.ocr.error("Translate failed: \(Log.code(error), privacy: .public)")
                 shelf.showToast(message, symbol: "exclamationmark.circle")
             }
         }
@@ -2041,7 +2041,7 @@ final class AppState {
                 saveHistory()
             }
         } catch {
-            Log.files.error("File operation failed: \(error.localizedDescription, privacy: .public)")
+            Log.files.error("File operation failed: \(Log.code(error), privacy: .public)")
             shelf.showToast(Phrase("Не получилось переименовать — файл не изменён", "Couldn’t rename — the file is unchanged"), symbol: "exclamationmark.triangle")
         }
     }
