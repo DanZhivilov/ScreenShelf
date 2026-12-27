@@ -26,7 +26,8 @@ enum Redactor {
     /// Hides private info and writes the result over the screenshot. Also returns what is hidden there:
     /// it must not stay in the name of the file.
     static func apply(itemID: UUID, url: URL) async throws -> (outcome: Outcome, texts: [String]) {
-        guard url.pathExtension.lowercased() != "gif" else { throw Failure.animated }
+        let file = HistoryItem(originalName: "", currentURL: url, category: .other, date: Date(), isVideo: false)
+        guard !file.hasManyFrames else { throw Failure.animated }
         // Already edited: work with the original and add to its previous edits (as the editor does).
         // Changed by another app since then: work with the file as it is now.
         guard let source = EditBackup.source(itemID, url) else { throw Failure.read }

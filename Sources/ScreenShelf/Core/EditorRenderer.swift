@@ -254,10 +254,13 @@ enum EditorRenderer {
         }
     }
 
-    /// A hidden temporary file in the same folder and format.
+    private static let writable = Set(CGImageDestinationCopyTypeIdentifiers() as? [String] ?? [])
+
+    /// A hidden temporary file in the same folder and format. PNG if macOS can't write the format (WebP).
     static func encode(_ image: CGImage, nextTo url: URL, sourceProperties: [CFString: Any]) throws -> URL {
-        let ext = url.pathExtension
-        let type = UTType(filenameExtension: ext) ?? .png
+        var ext = url.pathExtension
+        var type = UTType(filenameExtension: ext) ?? .png
+        if !writable.contains(type.identifier) { (ext, type) = ("png", .png) }
         let temp = url.deletingLastPathComponent()
             .appendingPathComponent(".screenshelf-edit-\(UUID().uuidString)")
             .appendingPathExtension(ext)

@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 import Observation
 import ServiceManagement
 import SwiftUI
@@ -1011,7 +1012,7 @@ final class AppState {
         let pasteboard = AppProfile.pasteboard
         pasteboard.clearContents()
         // A GIF as a picture would be one still frame.
-        if item.isEditable, let image = NSImage(contentsOf: item.currentURL) {
+        if item.isEditable, !item.hasManyFrames, let image = NSImage(contentsOf: item.currentURL) {
             pasteboard.writeObjects([image])
         } else {
             pasteboard.writeObjects([item.currentURL as NSURL])
@@ -1056,8 +1057,8 @@ final class AppState {
 
     func openEditor(_ item: HistoryItem) {
         guard !item.isVideo, !item.failed else { return }
-        guard item.isEditable else {
-            shelf.showToast(HistoryItem.gifNote, symbol: "exclamationmark.circle")
+        guard !item.hasManyFrames else {
+            shelf.showToast(item.isGIF ? HistoryItem.gifNote : HistoryItem.framesNote, symbol: "exclamationmark.circle")
             return
         }
         let current = history.first { $0.id == item.id } ?? item
@@ -1268,8 +1269,12 @@ final class AppState {
                                     source: source, properties: properties)
             }.value
             model.dirty = false
-            let name = cleanName(of: current, from: model.hiddenTexts)
+            let saved = matchExtension(current)
+            let name = cleanName(of: saved, from: model.hiddenTexts)
             pictureChanged(name.item)
+            if saved.currentURL.pathExtension != url.pathExtension {
+                shelf.showToast(Phrase("Сохранён как PNG: macOS не умеет записывать WebP", "Saved as PNG: macOS can’t write WebP"), symbol: "doc")
+            }
             if name.change == .failed {
                 shelf.showToast(Phrase("Скрин сохранён, но личное осталось в имени файла", "Saved, but private info is still in the file name"),
                                 symbol: "exclamationmark.triangle")
@@ -1311,7 +1316,7 @@ final class AppState {
         }.value
         guard let encoded else { return nil }
         let destination = FileOrganizer.uniqueURL(
-            in: url.deletingLastPathComponent(), base: item.baseName + tr("-правки", "-edited"), ext: url.pathExtension
+            in: url.deletingLastPathComponent(), base: item.baseName + tr("-правки", "-edited"), ext: encoded.pathExtension
         )
         do {
             try FileManager.default.moveItem(at: encoded, to: destination)
@@ -1344,7 +1349,7 @@ final class AppState {
         if EditBackup.isChangedOutside(item.id, url), !confirmRevert(item) { return }
         do {
             try EditBackup.restore(item.id, to: url, expecting: fingerprint)
-            pictureChanged(item)
+            pictureChanged(matchExtension(item))
         } catch {
             Log.files.error("Restore failed: \(Log.code(error), privacy: .public)")
             shelf.showToast(Phrase("Не получилось вернуть — скрин не изменён", "Couldn’t revert — screenshot unchanged"),
@@ -1655,14 +1660,17 @@ final class AppState {
         followFiles()
         let known = Set(history.map { $0.currentURL.standardizedFileURL.path })
         let supported = urls.filter { url in
-            url.isFileURL && InboxWatcher.supported.contains(url.pathExtension.lowercased())
+            url.isFileURL && HistoryItem.supported.contains(url.pathExtension.lowercased())
         }
-        if supported.isEmpty, !urls.isEmpty {
-            shelf.showToast(Phrase("Полочка берёт только картинки и видео", "The shelf only takes images and videos"), symbol: "exclamationmark.circle")
+        let unsupported = urls.filter { !supported.contains($0) }
+        let fresh = supported.filter { !known.contains($0.standardizedFileURL.path) }
+        guard !fresh.isEmpty else {
+            guard !unsupported.isEmpty else { return }
+            let formats = RedactResult.formats(unsupported)
+            shelf.showToast(Phrase("Не поддерживается: \(formats)", "Not supported: \(formats)"), symbol: "exclamationmark.circle",
+                            details: Self.names(unsupported))
             return
         }
-        let fresh = supported.filter { !known.contains($0.standardizedFileURL.path) }
-        guard !fresh.isEmpty else { return }
         for url in fresh {
             let ext = url.pathExtension.lowercased()
             // An edited screenshot that has left the history can still be reverted.
@@ -1682,10 +1690,18 @@ final class AppState {
         checkOriginals()
         let files = Phrase.count(fresh.count, ru: ("файл", "файла", "файлов"), en: ("file", "files"))
         shelf.showToast(
-            Phrase("На полочке: +\(files.ru)", "Added \(files.en) to the shelf"),
-            symbol: "tray.and.arrow.down"
+            unsupported.isEmpty ? Phrase("На полочке: +\(files.ru)", "Added \(files.en) to the shelf")
+                : Phrase("На полочке: +\(files.ru) · не поддерживаются: \(unsupported.count)",
+                         "Added \(files.en) to the shelf · not supported: \(unsupported.count)"),
+            symbol: "tray.and.arrow.down",
+            details: unsupported.isEmpty ? nil : Self.names(unsupported)
         )
         shelf.relayoutSoon()
+    }
+
+    private static func names(_ files: [URL]) -> Phrase {
+        let names = files.map(\.lastPathComponent).joined(separator: ", ")
+        return Phrase("Не поддерживаются: \(names)", "Not supported: \(names)")
     }
 
     /// Services → "ScreenShelf: Hide Private Info" for any images in Finder:
@@ -1694,9 +1710,10 @@ final class AppState {
         addDropped(urls)
         let paths = Set(urls.map { $0.standardizedFileURL.path })
         let items = history.filter { !$0.isVideo && paths.contains($0.currentURL.standardizedFileURL.path) }
-        guard !items.isEmpty else { return }
+        let taken = Set(items.map { $0.currentURL.standardizedFileURL.path })
+        guard !urls.isEmpty else { return }
         shelf.show()
-        redactPrivate(items)
+        redactPrivate(items, unsupported: urls.filter { !taken.contains($0.standardizedFileURL.path) })
     }
 
     /// Pin to the top or unpin. Pinned screenshots are never pushed out by new ones.
@@ -1712,8 +1729,9 @@ final class AppState {
     }
 
     @ObservationIgnored private var redactQueue: [HistoryItem] = []
-    /// GIFs that came with the others: the result tells about them.
+    /// GIFs and unsupported files that came with the others: the result tells about them.
     @ObservationIgnored private var redactSkipped: [HistoryItem] = []
+    @ObservationIgnored private var redactUnsupported: [URL] = []
     @ObservationIgnored private var redacting = false
 
     /// "Hide Private Info": blurs card numbers, phones, emails, amounts and tokens.
@@ -1728,18 +1746,22 @@ final class AppState {
     /// The only way to hide private info in files: the shelf, History and Services come here.
     /// Pictures go one after another, because full-size ones take a lot of memory and two runs must not
     /// write one file. A new request joins the current run, and there is one result for all of it.
-    func redactPrivate(_ items: [HistoryItem]) {
+    /// unsupported: files from Finder that came with them, for the result.
+    func redactPrivate(_ items: [HistoryItem], unsupported: [URL] = []) {
         let waiting = Set(redactQueue.map(\.id))
-        let fresh = items.filter { $0.isEditable && !$0.failed && !waiting.contains($0.id) }
-        let gifs = items.filter { $0.isGIF && !$0.failed }
-        guard !fresh.isEmpty || (redacting && !gifs.isEmpty) else {
-            guard !gifs.isEmpty else { return }
+        let pictures = items.filter { !$0.isVideo && !$0.failed && !waiting.contains($0.id) }
+        let animated = pictures.filter(\.hasManyFrames), fresh = pictures.filter { !animated.contains($0) }
+        let hasOthers = !animated.isEmpty || !unsupported.isEmpty
+        guard !fresh.isEmpty || (redacting && hasOthers) else {
+            guard hasOthers else { return }
             var result = RedactResult()
-            gifs.forEach { result.skip($0) }
+            animated.forEach { result.skip($0) }
+            result.unsupported = unsupported
             shelf.showToast(result.text, symbol: "exclamationmark.triangle", details: result.details)
             return
         }
-        redactSkipped += gifs
+        redactSkipped += animated
+        redactUnsupported += unsupported
         redactQueue += fresh
         let count = redactQueue.count
         shelf.showToast(
@@ -1759,15 +1781,42 @@ final class AppState {
                 let outcome = await Task.detached(priority: .userInitiated) {
                     try? await Redactor.apply(itemID: id, url: url)
                 }.value
-                let name = cleanName(of: current, from: outcome?.texts ?? [])
+                let saved = matchExtension(current)
+                if saved.currentURL.pathExtension != current.currentURL.pathExtension { result.convert(saved) }
+                let name = cleanName(of: saved, from: outcome?.texts ?? [])
                 if case .hidden = outcome?.outcome { pictureChanged(name.item) }
                 result.add(outcome?.outcome, name: name.change, for: name.item)
             }
             redacting = false
             redactSkipped.forEach { result.skip($0) }
             redactSkipped = []
+            result.unsupported = redactUnsupported
+            redactUnsupported = []
             showRedacted(result)
         }
+    }
+
+    /// macOS can't write WebP, so an edited one is a PNG inside, and a reverted one is a WebP again.
+    private func matchExtension(_ item: HistoryItem) -> HistoryItem {
+        var item = history.first { $0.id == item.id } ?? item
+        let url = item.currentURL
+        guard ["webp", "png"].contains(url.pathExtension.lowercased()),
+              let type = CGImageSourceCreateWithURL(url as CFURL, nil).flatMap(CGImageSourceGetType) as String?,
+              let ext = ["public.png": "png", "org.webmproject.webp": "webp"][type], ext != url.pathExtension.lowercased() else { return item }
+        do {
+            let new = FileOrganizer.uniqueURL(in: url.deletingLastPathComponent(), base: item.baseName, ext: ext)
+            try FileManager.default.moveItem(at: url, to: new)
+            item.currentURL = new
+        } catch {
+            Log.files.error("Changing an extension failed: \(Log.code(error), privacy: .public)")
+            return item
+        }
+        if let index = history.firstIndex(where: { $0.id == item.id }) {
+            history[index].currentURL = item.currentURL
+            saveHistory()
+        }
+        EditBackup.remember(item.id, at: item.currentURL)
+        return item
     }
 
     /// What is hidden on the picture must not stay in the name of the file, nor in the name to go back to.

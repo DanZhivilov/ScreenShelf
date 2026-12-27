@@ -85,13 +85,19 @@ struct ShelfView: View {
             get: { state.shelf.dropTargeted },
             set: { state.shelf.dropTargeted = $0 }
         )) { providers in
-            for provider in providers {
+            // All together, so that one message tells about all of them. Loading has to start right here.
+            let loading = providers.map { provider in
+                let (stream, result) = AsyncStream.makeStream(of: URL.self)
                 _ = provider.loadObject(ofClass: URL.self) { url, _ in
-                    guard let url else { return }
-                    Task { @MainActor in
-                        AppState.shared.addDropped([url])
-                    }
+                    if let url { result.yield(url) }
+                    result.finish()
                 }
+                return stream
+            }
+            Task { @MainActor in
+                var urls: [URL] = []
+                for file in loading { for await url in file { urls.append(url) } }
+                if !urls.isEmpty { AppState.shared.addDropped(urls) }
             }
             return !providers.isEmpty
         }

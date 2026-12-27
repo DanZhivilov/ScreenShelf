@@ -9,14 +9,17 @@ final class FloatingShotController {
 
     private var panels: [FloatingShotPanel] = []
 
-    func show(_ url: URL, pickColor: Bool = false) {
+    @discardableResult
+    func show(_ url: URL, pickColor: Bool = false) -> Bool {
         show([url], pickColor: pickColor)
     }
 
     /// One screenshot gets a window of its size. Several become a cheat sheet, one below another:
     /// scroll with the wheel or two fingers, pinch to zoom.
-    func show(_ urls: [URL], pickColor: Bool = false) {
-        guard let panel = makePanel(urls, pickColor: pickColor) else { return }
+    /// false: none of them could be opened.
+    @discardableResult
+    func show(_ urls: [URL], pickColor: Bool = false) -> Bool {
+        guard let panel = makePanel(urls, pickColor: pickColor) else { return false }
         if urls.count > Self.maxImages {
             AppState.shared.shelf.showToast(Phrase("Поверх окон: \(Self.maxImages) из \(urls.count), больше не помещается",
                                                    "On top: \(Self.maxImages) of \(urls.count), that’s the most"),
@@ -28,6 +31,7 @@ final class FloatingShotController {
             context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.18
             panel.animator().alphaValue = 1
         }
+        return true
     }
 
     /// The picture of this screenshot has changed: its windows show the new one.

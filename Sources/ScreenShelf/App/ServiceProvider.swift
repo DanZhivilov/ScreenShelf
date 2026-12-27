@@ -29,9 +29,12 @@ final class ServiceProvider: NSObject {
     @objc func floatFiles(_ pboard: NSPasteboard, userData: String, error: AutoreleasingUnsafeMutablePointer<NSString>) {
         let urls = Self.fileURLs(pboard)
         MainActor.assumeIsolated {
-            for url in urls.prefix(6) {
-                FloatingShotController.shared.show(url)
-            }
+            let opened = urls.prefix(6).filter { FloatingShotController.shared.show($0) }.count
+            guard opened < urls.count else { return }
+            AppState.shared.shelf.showToast(Phrase("Поверх окон: \(opened) из \(urls.count)", "On top: \(opened) of \(urls.count)"),
+                                            symbol: "exclamationmark.circle", details: urls.count > 6
+                ? Phrase("За один раз открывается не больше 6 картинок", "Up to 6 pictures open at a time")
+                : Phrase("Остальные не получилось открыть", "The others couldn’t be opened"))
         }
     }
 }

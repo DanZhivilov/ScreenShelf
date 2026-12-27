@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 
 enum Category: String, CaseIterable, Codable, Identifiable, Sendable {
     case video = "Видео"
@@ -75,6 +76,18 @@ struct HistoryItem: Codable, Identifiable, Equatable, Sendable {
     /// The editor and Hide Private Info save a still picture: a GIF would lose its animation.
     var isEditable: Bool { !isVideo && !isGIF }
     static let gifNote = Phrase("GIF нельзя править: пропадёт анимация", "GIFs can’t be edited: the animation would be lost")
+
+    /// Animated WebP or PNG and TIFF with pages follow the rule for GIFs. Reads the file, so not for menus.
+    var hasManyFrames: Bool {
+        guard !isGIF else { return true }
+        guard ["webp", "png", "tif", "tiff"].contains(currentURL.pathExtension.lowercased()),
+              let source = CGImageSourceCreateWithURL(currentURL as CFURL, nil) else { return false }
+        return CGImageSourceGetCount(source) > 1
+    }
+    static let framesNote = Phrase("Нельзя править: останется один кадр или страница", "Can’t be edited: only one frame or page would be left")
+
+    /// Pictures and videos the shelf takes from Finder. New screenshots are only in the formats of macOS.
+    static let supported = InboxWatcher.supported.union(["tif", "webp", "bmp", "gif"])
 
     var displayName: String { currentURL.lastPathComponent }
     var baseName: String { currentURL.deletingPathExtension().lastPathComponent }
